@@ -195,6 +195,14 @@ class RemoteRelayTransmitter(
         if (mqttClient?.isConnected == true || isMqttConnecting) return
 
         try {
+            mqttClient?.let { old ->
+                try {
+                    if (old.isConnected) old.disconnect()
+                    old.close()
+                } catch (_: Exception) {}
+            }
+            mqttClient = null
+
             isMqttConnecting = true
             val clientId = "obs_relay_app_" + (1000..9999).random()
             val client = MqttAsyncClient("tcp://broker.emqx.io:1883", clientId, MemoryPersistence())
@@ -203,7 +211,7 @@ class RemoteRelayTransmitter(
             val options = MqttConnectOptions().apply {
                 isAutomaticReconnect = true
                 isCleanSession = true
-                connectionTimeout = 5
+                connectionTimeout = 8
                 keepAliveInterval = 30
                 setServerURIs(arrayOf("tcp://broker.emqx.io:1883", "tcp://broker.hivemq.com:1883"))
             }
@@ -268,7 +276,10 @@ class RemoteRelayTransmitter(
         // 1. Instant unlimited broadcast over Realtime MQTT Broker (0 rate limit)
         publishToCloudMqtt(cleanRoom, jsonPayload, retained = isStreamStateEvent)
 
-        // 2. Also publish to ntfy.sh as secondary fallback for history
+        // 2. Publish chat/alert/poll events to ntfy.sh as secondary fallback for history
+        // (Skip frequent stream_update/settings_update polls to avoid ntfy.sh HTTP 429 rate limits)
+        if (isStreamStateEvent || event == "settings_update") return
+
         try {
             val body = jsonPayload.toRequestBody("text/plain; charset=utf-8".toMediaType())
             val req = Request.Builder()

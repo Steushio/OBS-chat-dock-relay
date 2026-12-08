@@ -292,42 +292,26 @@
     }
 
     let mqttClient = null;
+    let mqttClients = [];
+    let cloudHistoryFetched = false;
+    const seenAlertIds = new Set();
 
-    function connectCloudRoom(room) {
-      statusText.innerText = 'Connecting Cloud...';
-      const connInfo = document.getElementById('connection-info');
-      if (connInfo) connInfo.innerText = `Cloud Room: ${room}`;
-
-      // 1. Realtime MQTT connection (Zero rate limit)
-      if (window.mqtt && !mqttClient) {
-        try {
-          const mqttTopic = 'obs_relay_' + room;
-          mqttClient = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
-            clientId: 'obs_alert_' + Math.random().toString(16).substring(2, 8),
-            keepalive: 30,
-            clean: true,
-            reconnectPeriod: 2500
-          });
-
-          mqttClient.on('connect', () => {
-            statusDot.className = 'badge-indicator connected';
-            statusText.innerText = 'Cloud: ' + room;
-            mqttClient.subscribe(mqttTopic, { qos: 0 });
-          });
-
-          mqttClient.on('message', (topic, message) => {
-            try {
-              const payload = JSON.parse(message.toString());
-              if (payload && (payload.event === 'alert' || payload.event === 'subscription')) {
-                appendAlert(payload.data);
-                playAlertSound();
-              }
-            } catch (e) {}
-          });
-        } catch (err) {}
+    function handleCloudAlert(payload) {
+      if (!payload || (payload.event !== 'alert' && payload.event !== 'subscription')) return;
+      const alertData = payload.data;
+      if (alertData && alertData.id) {
+        if (seenAlertIds.has(alertData.id) || document.getElementById(alertData.id)) return;
+        seenAlertIds.add(alertData.id);
+        if (seenAlertIds.size > 300) {
+          const first = seenAlertIds.values().next().value;
+          seenAlertIds.delete(first);
+        }
       }
+      appendAlert(alertData);
+      playAlertSound();
+    }
 
-      // 2. Secondary fallback ntfy.sh
+    function connectNtfyWs(room) {
       try {
         const cloudWsUrl = `wss://ntfy.sh/${encodeURIComponent(room)}/ws?since=15m`;
         ws = new WebSocket(cloudWsUrl);
@@ -346,31 +330,72 @@
             } else if (raw.event && raw.data) {
               payload = raw;
             }
-            if (payload) {
-              if (payload.event === 'alert' || payload.event === 'subscription') {
-                appendAlert(payload.data);
-                playAlertSound();
-              }
-            }
+            handleCloudAlert(payload);
           } catch (e) {
             console.warn('[CloudAlertDock] Parse error:', e);
           }
         };
 
         ws.onclose = () => {
-          if (!mqttClient || !mqttClient.connected) {
+          if (!mqttClients.some(c => c && c.connected)) {
             statusDot.className = 'badge-indicator disconnected';
             statusText.innerText = 'Reconnecting Cloud...';
           }
-          setTimeout(() => connectCloudRoom(room), 3000);
+          setTimeout(() => connectNtfyWs(room), 5000);
         };
 
-        ws.onerror = (err) => {
+        ws.onerror = () => {
           ws.close();
         };
       } catch (e) {}
+    }
 
-      fetchRecentCloudHistory(room);
+    function connectCloudRoom(room) {
+      statusText.innerText = 'Connecting Cloud...';
+      const connInfo = document.getElementById('connection-info');
+      if (connInfo) connInfo.innerText = `Cloud Room: ${room}`;
+
+      // 1. Realtime Dual-Broker MQTT connection (EMQX + HiveMQ)
+      if (window.mqtt && mqttClients.length === 0) {
+        const mqttTopic = 'obs_relay_' + room;
+        const brokers = [
+          'wss://broker.emqx.io:8084/mqtt',
+          'wss://broker.hivemq.com:8884/mqtt'
+        ];
+        for (const url of brokers) {
+          try {
+            const client = mqtt.connect(url, {
+              clientId: 'obs_alert_' + Math.random().toString(16).substring(2, 8),
+              keepalive: 30,
+              clean: true,
+              reconnectPeriod: 2500
+            });
+            if (!mqttClient) mqttClient = client;
+            mqttClients.push(client);
+
+            client.on('connect', () => {
+              statusDot.className = 'badge-indicator connected';
+              statusText.innerText = 'Cloud: ' + room;
+              client.subscribe(mqttTopic, { qos: 0 });
+            });
+
+            client.on('message', (topic, message) => {
+              try {
+                const payload = JSON.parse(message.toString());
+                handleCloudAlert(payload);
+              } catch (e) {}
+            });
+          } catch (err) {}
+        }
+      }
+
+      // 2. Secondary fallback ntfy.sh
+      connectNtfyWs(room);
+
+      if (!cloudHistoryFetched) {
+        cloudHistoryFetched = true;
+        fetchRecentCloudHistory(room);
+      }
     }
 
     async function connect() {

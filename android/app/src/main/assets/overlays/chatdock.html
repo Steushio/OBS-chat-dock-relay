@@ -845,52 +845,14 @@
     }
 
     let mqttClient = null;
+    let mqttClients = [];
+    let cloudHistoryFetched = false;
 
-    function connectCloudRoom(room) {
-      activeCloudRoom = room;
-      updateSoundUI();
-      updateAutoClearUI();
-      updateEcoUI();
-      statusText.innerText = 'Connecting Cloud...';
-      const connInfo = document.getElementById('connection-info');
-      if (connInfo) connInfo.innerText = `Cloud Room: ${room}`;
+    function isAnyMqttConnected() {
+      return mqttClients.some(c => c && c.connected);
+    }
 
-      // 1. Primary: Realtime High-Performance MQTT over WebSocket (Zero rate limit, instant streaming)
-      if (window.mqtt && !mqttClient) {
-        try {
-          const mqttTopic = 'obs_relay_' + room;
-          mqttClient = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
-            clientId: 'obs_dock_' + Math.random().toString(16).substring(2, 8),
-            keepalive: 30,
-            clean: true,
-            reconnectPeriod: 2500
-          });
-
-          mqttClient.on('connect', () => {
-            console.log('[MQTT] Connected to realtime cloud broker for room:', room);
-            statusDot.className = 'badge-indicator connected';
-            statusText.innerText = 'Cloud: ' + room;
-            mqttClient.subscribe([mqttTopic, mqttTopic + '/#'], { qos: 0 });
-          });
-
-          mqttClient.on('message', (topic, message) => {
-            try {
-              const payload = JSON.parse(message.toString());
-              handleWebSocketMessage(payload);
-            } catch (e) {
-              console.warn('[MQTT] Message parse error:', e);
-            }
-          });
-
-          mqttClient.on('error', (err) => {
-            console.warn('[MQTT] Realtime broker notice:', err);
-          });
-        } catch (err) {
-          console.warn('[MQTT] Init error:', err);
-        }
-      }
-
-      // 2. Secondary fallback: ntfy.sh WebSocket connection
+    function connectNtfyWs(room) {
       try {
         const cloudWsUrl = `wss://ntfy.sh/${encodeURIComponent(room)}/ws?since=10m`;
         ws = new WebSocket(cloudWsUrl);
@@ -915,21 +877,80 @@
         };
 
         ws.onclose = () => {
-          if (!mqttClient || !mqttClient.connected) {
+          if (!isAnyMqttConnected()) {
             statusDot.className = 'badge-indicator disconnected';
             statusText.innerText = 'Reconnecting Cloud...';
           }
           setTimeout(() => {
-            if (activeCloudRoom) connectCloudRoom(activeCloudRoom);
-          }, 3000);
+            if (activeCloudRoom) connectNtfyWs(activeCloudRoom);
+          }, 5000);
         };
 
-        ws.onerror = (err) => {
+        ws.onerror = () => {
           ws.close();
         };
       } catch (err) {}
+    }
 
-      fetchRecentCloudHistory(room);
+    function connectCloudRoom(room) {
+      activeCloudRoom = room;
+      updateSoundUI();
+      updateAutoClearUI();
+      updateEcoUI();
+      statusText.innerText = 'Connecting Cloud...';
+      const connInfo = document.getElementById('connection-info');
+      if (connInfo) connInfo.innerText = `Cloud Room: ${room}`;
+
+      // 1. Primary: Realtime Dual-Broker MQTT over WebSocket (EMQX + HiveMQ)
+      if (window.mqtt && mqttClients.length === 0) {
+        const mqttTopic = 'obs_relay_' + room;
+        const brokers = [
+          { name: 'EMQX', url: 'wss://broker.emqx.io:8084/mqtt' },
+          { name: 'HiveMQ', url: 'wss://broker.hivemq.com:8884/mqtt' }
+        ];
+        for (const broker of brokers) {
+          try {
+            const client = mqtt.connect(broker.url, {
+              clientId: 'obs_dock_' + Math.random().toString(16).substring(2, 8),
+              keepalive: 30,
+              clean: true,
+              reconnectPeriod: 2500
+            });
+            if (!mqttClient) mqttClient = client;
+            mqttClients.push(client);
+
+            client.on('connect', () => {
+              console.log(`[MQTT:${broker.name}] Connected to realtime cloud broker for room:`, room);
+              statusDot.className = 'badge-indicator connected';
+              statusText.innerText = 'Cloud: ' + room;
+              client.subscribe([mqttTopic, mqttTopic + '/#'], { qos: 0 });
+            });
+
+            client.on('message', (topic, message) => {
+              try {
+                const payload = JSON.parse(message.toString());
+                handleWebSocketMessage(payload);
+              } catch (e) {
+                console.warn(`[MQTT:${broker.name}] Message parse error:`, e);
+              }
+            });
+
+            client.on('error', (err) => {
+              console.warn(`[MQTT:${broker.name}] Realtime broker notice:`, err);
+            });
+          } catch (err) {
+            console.warn(`[MQTT:${broker.name}] Init error:`, err);
+          }
+        }
+      }
+
+      // 2. Secondary fallback: ntfy.sh WebSocket connection
+      connectNtfyWs(room);
+
+      if (!cloudHistoryFetched) {
+        cloudHistoryFetched = true;
+        fetchRecentCloudHistory(room);
+      }
     }
 
     // Connect to WebSocket using dynamically fetched configuration or Cloud Room
@@ -1389,8 +1410,10 @@
           cmd: 'refresh_stream',
           data: {}
         });
-        if (mqttClient && mqttClient.connected) {
-          mqttClient.publish('obs_relay_' + activeCloudRoom, cmdPayload, { qos: 1 });
+        for (const c of mqttClients) {
+          if (c && c.connected) {
+            c.publish('obs_relay_' + activeCloudRoom, cmdPayload, { qos: 1 });
+          }
         }
         try {
           fetch(`https://ntfy.sh/${encodeURIComponent(activeCloudRoom)}`, {

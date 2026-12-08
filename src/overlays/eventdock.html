@@ -191,39 +191,48 @@
       const connInfo = document.getElementById('connection-info');
       if (connInfo) connInfo.innerText = `Cloud Room: ${room}`;
 
-      // 1. Realtime MQTT connection
-      if (window.mqtt && !mqttClient) {
-        try {
-          const mqttTopic = 'obs_relay_' + room;
-          mqttClient = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
-            clientId: 'obs_event_' + Math.random().toString(16).substring(2, 8),
-            keepalive: 30,
-            clean: true,
-            reconnectPeriod: 2500
-          });
+      // 1. Realtime Dual-Broker MQTT connection (EMQX + HiveMQ)
+      if (!window._mqttClients) window._mqttClients = [];
+      if (window.mqtt && window._mqttClients.length === 0) {
+        const mqttTopic = 'obs_relay_' + room;
+        const brokers = [
+          'wss://broker.emqx.io:8084/mqtt',
+          'wss://broker.hivemq.com:8884/mqtt'
+        ];
+        for (const url of brokers) {
+          try {
+            const client = mqtt.connect(url, {
+              clientId: 'obs_event_' + Math.random().toString(16).substring(2, 8),
+              keepalive: 30,
+              clean: true,
+              reconnectPeriod: 2500
+            });
+            if (!mqttClient) mqttClient = client;
+            window._mqttClients.push(client);
 
-          mqttClient.on('connect', () => {
-            statusDot.className = 'badge-indicator connected';
-            statusText.innerText = 'Cloud: ' + room;
-            logLocal('Cloud Room connected via realtime broker: ' + room);
-            mqttClient.subscribe(mqttTopic, { qos: 0 });
-          });
+            client.on('connect', () => {
+              statusDot.className = 'badge-indicator connected';
+              statusText.innerText = 'Cloud: ' + room;
+              logLocal('Cloud Room connected via realtime broker: ' + room);
+              client.subscribe(mqttTopic, { qos: 0 });
+            });
 
-          mqttClient.on('message', (topic, message) => {
-            try {
-              const payload = JSON.parse(message.toString());
-              if (payload) {
-                if (payload.event === 'log') {
-                  appendLog(payload.data);
-                } else if (payload.event === 'chat') {
-                  logLocal(`[Chat] ${payload.data.username || 'User'}: ${payload.data.message || ''}`, 'info');
-                } else if (payload.event === 'alert' || payload.event === 'subscription') {
-                  logLocal(`[Alert] ${payload.data.type || 'Event'}: ${payload.data.username || ''} ${payload.data.amount || payload.data.message || ''}`, 'warning');
+            client.on('message', (topic, message) => {
+              try {
+                const payload = JSON.parse(message.toString());
+                if (payload) {
+                  if (payload.event === 'log') {
+                    appendLog(payload.data);
+                  } else if (payload.event === 'chat') {
+                    logLocal(`[Chat] ${payload.data.username || 'User'}: ${payload.data.message || ''}`, 'info');
+                  } else if (payload.event === 'alert' || payload.event === 'subscription') {
+                    logLocal(`[Alert] ${payload.data.type || 'Event'}: ${payload.data.username || ''} ${payload.data.amount || payload.data.message || ''}`, 'warning');
+                  }
                 }
-              }
-            } catch (e) {}
-          });
-        } catch (err) {}
+              } catch (e) {}
+            });
+          } catch (err) {}
+        }
       }
 
       // 2. Secondary fallback ntfy.sh
@@ -260,11 +269,11 @@
         };
 
         ws.onclose = () => {
-          if (!mqttClient || !mqttClient.connected) {
+          if (!window._mqttClients.some(c => c && c.connected)) {
             statusDot.className = 'badge-indicator disconnected';
             statusText.innerText = 'Reconnecting Cloud...';
           }
-          setTimeout(() => connectCloudRoom(room), 3000);
+          setTimeout(() => connectCloudRoom(room), 5000);
         };
 
         ws.onerror = (err) => {
@@ -272,7 +281,10 @@
         };
       } catch (e) {}
 
-      fetchRecentCloudHistory(room);
+      if (!window._cloudHistoryFetched) {
+        window._cloudHistoryFetched = true;
+        fetchRecentCloudHistory(room);
+      }
     }
 
     async function connect() {

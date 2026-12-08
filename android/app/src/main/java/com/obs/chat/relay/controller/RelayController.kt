@@ -157,6 +157,7 @@ class RelayController(private val context: Context) {
         if (prefs.remoteForwardingEnabled && prefs.remoteTargetHost.isNotBlank()) {
             remoteTransmitter.start()
         }
+        remoteTransmitter.ensureMqttConnected()
         startMonitoringPollers()
     }
 
