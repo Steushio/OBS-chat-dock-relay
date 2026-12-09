@@ -185,6 +185,13 @@ class RelayController(private val context: Context) {
 
         val oldId = _streamState.value.videoId
         val oldState = _streamState.value.liveState
+        val preservedStartMs = if (cleanId == oldId && _streamState.value.startTimeMs > 0L) {
+            _streamState.value.startTimeMs
+        } else if (liveState == "live") {
+            System.currentTimeMillis()
+        } else {
+            0L
+        }
 
         val resolvedTitle = if (title.isNotBlank()) title else _streamState.value.title ?: "Active Studio Livestream"
         val resolvedState = if (liveState.isNotBlank()) liveState else "live"
@@ -195,7 +202,8 @@ class RelayController(private val context: Context) {
             videoId = cleanId,
             title = resolvedTitle,
             liveState = resolvedState,
-            viewers = resolvedViewers
+            viewers = resolvedViewers,
+            startTimeMs = preservedStartMs
         )
         prefs.youtubeVideoId = cleanId
 
@@ -684,11 +692,35 @@ class RelayController(private val context: Context) {
 
                         val liveState = if (isLive) "live" else if (isUpcoming) "upcoming" else "offline"
 
+                        var startTimeMs = if (_streamState.value.videoId == cleanId) _streamState.value.startTimeMs else 0L
+                        if (isLive) {
+                            val tsPatterns = listOf(
+                                Pattern.compile(""""startTimestamp":"([^"]+)""""),
+                                Pattern.compile(""""actualStartTime":"([^"]+)"""")
+                            )
+                            for (tp in tsPatterns) {
+                                val tm = tp.matcher(body)
+                                if (tm.find()) {
+                                    val parsedTs = parseIsoTimestamp(tm.group(1) ?: "")
+                                    if (parsedTs > 0L) {
+                                        startTimeMs = parsedTs
+                                        break
+                                    }
+                                }
+                            }
+                            if (startTimeMs <= 0L) {
+                                startTimeMs = System.currentTimeMillis()
+                            }
+                        } else {
+                            startTimeMs = 0L
+                        }
+
                         val newState = StreamState(
                             videoId = cleanId,
                             title = title,
                             liveState = liveState,
-                            viewers = viewers
+                            viewers = viewers,
+                            startTimeMs = startTimeMs
                         )
                         _streamState.value = newState
                         wsServer?.currentStreamState = newState
@@ -705,6 +737,22 @@ class RelayController(private val context: Context) {
             } catch (e: Exception) {
                 logSystem("Failed to poll YouTube video data: ${e.message}", "warn")
             }
+        }
+    }
+
+    private fun parseIsoTimestamp(iso: String): Long {
+        if (iso.isBlank()) return 0L
+        return try {
+            // Normalize fractional seconds and trailing Z (e.g. 2026-12-09T08:25:00.123Z -> 2026-12-09T08:25:00+00:00)
+            var clean = iso.trim()
+                .replace(Regex("""\.\d+"""), "")
+            if (clean.endsWith("Z")) {
+                clean = clean.dropLast(1) + "+00:00"
+            }
+            val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.US)
+            sdf.parse(clean)?.time ?: 0L
+        } catch (_: Exception) {
+            0L
         }
     }
 

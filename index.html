@@ -91,10 +91,11 @@
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
       font-weight: 500;
       white-space: nowrap;
-      text-overflow: ellipsis;
       overflow: hidden;
       display: flex;
       align-items: center;
+      justify-content: space-between;
+      gap: 8px;
       flex-shrink: 0;
     }
 
@@ -437,7 +438,13 @@
     </div>
   </div>
 
-  <div id="stream-header">No Active Stream Detected</div>
+  <div id="stream-header">
+    <span id="stream-title-text" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0;">No Active Stream Detected</span>
+    <span id="stream-timer-badge" style="display: none; align-items: center; border-radius: 4px; overflow: hidden; flex-shrink: 0; font-size: 11px; line-height: 1; font-family: system-ui, -apple-system, sans-serif;" title="Live Stream Duration">
+      <span style="background: #ff0033; color: #ffffff; font-weight: 800; padding: 3px 6px; letter-spacing: 0.4px;">LIVE</span>
+      <span id="stream-timer-text" style="background: #27272a; color: #ffffff; font-weight: 700; padding: 3px 7px; font-variant-numeric: tabular-nums;">0:00</span>
+    </span>
+  </div>
 
   <div id="messages-container" class="notranslate" translate="no">
     <!-- Messages appended dynamically -->
@@ -450,6 +457,74 @@
     const statusDot = document.getElementById('status-dot');
     const statusText = document.getElementById('status-text');
     const streamHeader = document.getElementById('stream-header');
+    const streamTitleText = document.getElementById('stream-title-text');
+    const streamTimerBadge = document.getElementById('stream-timer-badge');
+    const streamTimerText = document.getElementById('stream-timer-text');
+    let streamStartTimeMs = 0;
+    let activeStreamVideoId = null;
+    let streamTimerInterval = null;
+
+    function formatStreamDuration(ms) {
+      const totalSec = Math.max(0, Math.floor(ms / 1000));
+      const hrs = Math.floor(totalSec / 3600);
+      const mins = Math.floor((totalSec % 3600) / 60);
+      const secs = totalSec % 60;
+      const pad2 = n => (n < 10 ? '0' + n : '' + n);
+      if (hrs > 0) {
+        return hrs + ':' + pad2(mins) + ':' + pad2(secs);
+      }
+      return mins + ':' + pad2(secs);
+    }
+
+    function tickStreamTimer() {
+      if (!streamStartTimeMs) return;
+      streamTimerText.innerText = formatStreamDuration(Date.now() - streamStartTimeMs);
+    }
+
+    function updateStreamStateUI(s) {
+      if (!s) {
+        streamTitleText.innerText = 'No Active Stream';
+        viewersCountBadge.style.display = 'none';
+        streamTimerBadge.style.display = 'none';
+        streamStartTimeMs = 0;
+        activeStreamVideoId = null;
+        if (streamTimerInterval) {
+          clearInterval(streamTimerInterval);
+          streamTimerInterval = null;
+        }
+        return;
+      }
+      if (s.title) {
+        streamTitleText.innerText = `Stream: ${s.title} (${s.liveState || 'live'})`;
+      }
+      const v = s.concurrentViewers !== undefined ? s.concurrentViewers : s.viewers;
+      if (v !== undefined && v !== null) {
+        viewersCount.innerText = v;
+        viewersCountBadge.style.display = 'inline-flex';
+      }
+      const isLive = s.liveState === 'live' || s.liveState === 'monitoring';
+      if (isLive) {
+        if (s.startTimeMs && s.startTimeMs > 0) {
+          streamStartTimeMs = s.startTimeMs;
+        } else if (!streamStartTimeMs || (s.videoId && s.videoId !== activeStreamVideoId)) {
+          streamStartTimeMs = Date.now();
+        }
+        if (s.videoId) activeStreamVideoId = s.videoId;
+        streamTimerBadge.style.display = 'inline-flex';
+        tickStreamTimer();
+        if (!streamTimerInterval) {
+          streamTimerInterval = setInterval(tickStreamTimer, 1000);
+        }
+      } else {
+        streamTimerBadge.style.display = 'none';
+        streamStartTimeMs = 0;
+        activeStreamVideoId = null;
+        if (streamTimerInterval) {
+          clearInterval(streamTimerInterval);
+          streamTimerInterval = null;
+        }
+      }
+    }
     const scrollNotice = document.getElementById('scroll-notice');
     const viewersCountBadge = document.getElementById('viewers-count-badge');
     const viewersCount = document.getElementById('viewers-count');
@@ -1065,13 +1140,7 @@
           audioSettings = Object.assign({}, audioSettings, data.audioSettings);
         }
         if (data.stream) {
-          const s = data.stream;
-          streamHeader.innerText = `Stream: ${s.title || 'Live Stream'} (${s.liveState || 'live'})`;
-          const v = s.concurrentViewers !== undefined ? s.concurrentViewers : s.viewers;
-          if (v !== undefined && v !== null) {
-            viewersCount.innerText = v;
-            viewersCountBadge.style.display = 'inline-flex';
-          }
+          updateStreamStateUI(data.stream);
         }
         if (data.kickStream) {
           updateKickViewersUI(data.kickStream);
@@ -1087,19 +1156,7 @@
 
       if (event === 'stream_update' || event === 'stream-state-changed') {
         const isLive = data && (data.liveState === 'live' || data.liveState === 'monitoring');
-        if (data) {
-          if (data.title) {
-            streamHeader.innerText = `Stream: ${data.title} (${data.liveState || 'live'})`;
-          }
-          const v = data.concurrentViewers !== undefined ? data.concurrentViewers : data.viewers;
-          if (v !== undefined && v !== null) {
-            viewersCount.innerText = v;
-            viewersCountBadge.style.display = 'inline-flex';
-          }
-        } else {
-          streamHeader.innerText = 'No Active Stream';
-          viewersCountBadge.style.display = 'none';
-        }
+        updateStreamStateUI(data);
 
         if (checkingStream && isLive) {
           checkingStream = false;
@@ -1120,8 +1177,7 @@
 
       if (event === 'clear_state') {
         container.innerHTML = '';
-        streamHeader.innerText = 'No Active Stream';
-        viewersCountBadge.style.display = 'none';
+        updateStreamStateUI(null);
         kickViewersCountBadge.style.display = 'none';
       }
 

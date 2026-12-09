@@ -33,7 +33,8 @@ data class StreamState(
     @SerializedName("liveState") val liveState: String = "offline",
     @SerializedName("title") val title: String? = null,
     @SerializedName("viewers") val viewers: Int = 0,
-    @SerializedName("concurrentViewers") val concurrentViewers: Int = viewers
+    @SerializedName("concurrentViewers") val concurrentViewers: Int = viewers,
+    @SerializedName("startTimeMs") val startTimeMs: Long = 0L
 )
 
 data class KickState(
