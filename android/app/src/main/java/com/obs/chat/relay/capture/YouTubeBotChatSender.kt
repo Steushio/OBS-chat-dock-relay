@@ -215,6 +215,128 @@ class YouTubeBotChatSender(
         keepAlive()
     }
 
+    fun timeoutUser(videoId: String, username: String, messageText: String? = null) {
+        val cleanUser = username.trim().removePrefix("@").trim()
+        if (cleanUser.isEmpty()) return
+        val vid = YouTubeChatCapture.extractVideoId(videoId.ifEmpty { activeVideoId ?: "" })
+        if (vid.isEmpty()) {
+            onLog("[Auto-Mod] Cannot timeout @$cleanUser on YouTube: No active video ID.", "warning")
+            return
+        }
+
+        mainHandler.post {
+            if (webView == null || activeVideoId != vid) {
+                prewarm(vid)
+                mainHandler.postDelayed({
+                    executeTimeoutUser(cleanUser, messageText)
+                }, 4000)
+            } else {
+                executeTimeoutUser(cleanUser, messageText)
+            }
+        }
+    }
+
+    private fun executeTimeoutUser(cleanUser: String, messageText: String?) {
+        val wv = webView ?: return
+        val escapedUser = gson.toJson(cleanUser.lowercase())
+        val escapedMsg = gson.toJson((messageText ?: "").trim().lowercase())
+
+        val js = """
+            (function(targetUser, targetMsg) {
+                const items = Array.from(document.querySelectorAll('yt-live-chat-text-message-renderer, yt-live-chat-paid-message-renderer'));
+                if (!items.length) {
+                    const signIn = document.querySelector('#sign-in-button, a[href*="accounts.google.com"]');
+                    if (signIn) return JSON.stringify({ ok: false, error: 'NOT_SIGNED_IN' });
+                    return JSON.stringify({ ok: false, error: 'NO_MESSAGES_IN_DOM' });
+                }
+
+                let matchedEl = null;
+                let fallbackEl = null;
+                for (let i = items.length - 1; i >= 0; i--) {
+                    const el = items[i];
+                    const authorEl = el.querySelector('#author-name');
+                    const author = (authorEl ? (authorEl.textContent || authorEl.innerText || '') : '')
+                        .trim().replace(/^@/, '').toLowerCase();
+                    if (!author) continue;
+                    if (author === targetUser) {
+                        if (!fallbackEl) fallbackEl = el;
+                        if (targetMsg) {
+                            const msgEl = el.querySelector('#message');
+                            const msgText = (msgEl ? (msgEl.textContent || msgEl.innerText || '') : '').trim().toLowerCase();
+                            if (msgText.includes(targetMsg) || targetMsg.includes(msgText)) {
+                                matchedEl = el;
+                                break;
+                            }
+                        } else {
+                            matchedEl = el;
+                            break;
+                        }
+                    }
+                }
+
+                const targetEl = matchedEl || fallbackEl;
+                if (!targetEl) {
+                    return JSON.stringify({ ok: false, error: 'USER_MESSAGE_NOT_FOUND' });
+                }
+
+                const menuBtn = targetEl.querySelector('#menu-button button, yt-icon-button#menu-button button, yt-icon-button#menu-button, #menu-button');
+                if (!menuBtn) {
+                    return JSON.stringify({ ok: false, error: 'MENU_BUTTON_NOT_FOUND' });
+                }
+
+                targetEl.scrollIntoView({ block: 'center' });
+                menuBtn.click();
+
+                setTimeout(() => {
+                    const menuItems = Array.from(document.querySelectorAll(
+                        'ytd-menu-popup-renderer ytd-menu-service-item-renderer, ' +
+                        'tp-yt-iron-dropdown ytd-menu-service-item-renderer, ' +
+                        'tp-yt-iron-dropdown tp-yt-paper-item, ' +
+                        'tp-yt-paper-listbox tp-yt-paper-item, ' +
+                        '[role="menuitem"]'
+                    ));
+                    const timeoutItem = menuItems.find(item => {
+                        const txt = (item.textContent || item.innerText || '').trim().toLowerCase();
+                        return txt.includes('timeout') || txt.includes('put user in timeout');
+                    });
+                    if (timeoutItem) {
+                        timeoutItem.click();
+                        window.__obsLastTimeoutResult = 'TIMED_OUT';
+                    } else {
+                        // Dismiss menu if no mod permission
+                        document.body.click();
+                        window.__obsLastTimeoutResult = 'NO_MOD_PERMISSION';
+                    }
+                }, 400);
+
+                return JSON.stringify({ ok: true });
+            })($escapedUser, $escapedMsg);
+        """.trimIndent()
+
+        wv.evaluateJavascript(js) { result ->
+            try {
+                val clean = result?.trim('"', '\\', ' ') ?: ""
+                val obj = gson.fromJson(clean, JsonObject::class.java)
+                val ok = obj?.get("ok")?.asBoolean ?: false
+                if (ok) {
+                    mainHandler.postDelayed({
+                        wv.evaluateJavascript("window.__obsLastTimeoutResult || 'PENDING'") { res2 ->
+                            val status = res2?.trim('"', ' ') ?: ""
+                            if (status == "TIMED_OUT") {
+                                onLog("[Auto-Mod] ✅ Timed out @$cleanUser on YouTube (5m)", "success")
+                            } else if (status == "NO_MOD_PERMISSION") {
+                                onLog("[Auto-Mod] ⚠️ Timeout option missing for @$cleanUser. Make sure Cutiebot is a Moderator on YouTube or switch YouTube Bot Identity to Broadcaster.", "warning")
+                            }
+                        }
+                    }, 700)
+                } else {
+                    val err = obj?.get("error")?.asString ?: "Unknown"
+                    onLog("[Auto-Mod] Could not timeout @$cleanUser on YouTube ($err)", "warning")
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
     fun keepAlive() {
         mainHandler.post {
             try {

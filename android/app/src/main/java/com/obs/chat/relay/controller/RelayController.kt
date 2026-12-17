@@ -94,6 +94,29 @@ class RelayController(private val context: Context) {
     ).apply {
         getBotNames = { listOfNotNull(prefs.botName, sessionManager.ytBotName.value, sessionManager.kickBotName.value) }
         getStreamerNames = { listOfNotNull("steushio", prefs.kickUsername, sessionManager.ytBroadcasterName.value, sessionManager.kickBroadcasterName.value) }
+        onTimeoutUser = { username, platform, originalMessage, reason ->
+            val cleanUser = username.trim().removePrefix("@")
+            if (platform == "youtube" && prefs.youtubeVideoId.isNotBlank()) {
+                ytBotSender.timeoutUser(prefs.youtubeVideoId, cleanUser, originalMessage)
+                if (prefs.autoModWarningEnabled) {
+                    sessionManager.postBotReplyToChat(
+                        platform = "youtube",
+                        videoId = prefs.youtubeVideoId,
+                        chatroomId = null,
+                        replyText = "🛡️ @$cleanUser timed out for abusive chat. Keep the stream respectful!",
+                        ytSender = ytBotSender
+                    )
+                }
+            } else if (platform == "kick" && !kickState.value.chatroomId.isNullOrBlank()) {
+                sessionManager.postBotReplyToChat(
+                    platform = "kick",
+                    videoId = null,
+                    chatroomId = kickState.value.chatroomId,
+                    replyText = "/timeout $cleanUser ${prefs.autoModTimeoutSeconds}",
+                    ytSender = ytBotSender
+                )
+            }
+        }
     }
 
     // Settings Backup & Restore Manager (Export / Import .json)

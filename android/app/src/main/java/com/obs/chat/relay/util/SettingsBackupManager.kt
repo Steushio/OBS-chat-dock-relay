@@ -68,6 +68,9 @@ class SettingsBackupManager(private val prefs: PreferencesManager) {
             addProperty("firstWordsEnabled", prefs.firstWordsEnabled)
             addProperty("firstWordsMode", prefs.firstWordsMode)
             addProperty("firstWordsTemplate", prefs.firstWordsTemplate)
+            addProperty("autoModTimeoutEnabled", prefs.autoModTimeoutEnabled)
+            addProperty("autoModWarningEnabled", prefs.autoModWarningEnabled)
+            addProperty("autoModTimeoutSeconds", prefs.autoModTimeoutSeconds)
             addProperty("enableWebSearch", prefs.enableWebSearch)
             addProperty("cpuThreads", prefs.cpuThreads)
             addProperty("customCommandsJson", prefs.customCommandsJson)
@@ -88,6 +91,9 @@ class SettingsBackupManager(private val prefs: PreferencesManager) {
                 addProperty("firstWordsEnabled", prefs.firstWordsEnabled)
                 addProperty("firstWordsMode", prefs.firstWordsMode)
                 addProperty("firstWordsTemplate", prefs.firstWordsTemplate)
+            addProperty("autoModTimeoutEnabled", prefs.autoModTimeoutEnabled)
+            addProperty("autoModWarningEnabled", prefs.autoModWarningEnabled)
+            addProperty("autoModTimeoutSeconds", prefs.autoModTimeoutSeconds)
                 addProperty("enableWebSearch", prefs.enableWebSearch)
                 addProperty("enableYouTube", prefs.youtubeEnabled)
                 addProperty("enableKick", prefs.kickEnabled)
@@ -179,6 +185,9 @@ class SettingsBackupManager(private val prefs: PreferencesManager) {
             if (root.has("alertSoundEnabled")) prefs.alertSoundEnabled = root.get("alertSoundEnabled").asBoolean
             if (root.has("keepScreenAwake")) prefs.keepScreenAwake = root.get("keepScreenAwake").asBoolean
             if (root.has("floatingOverlayEnabled")) prefs.floatingOverlayEnabled = root.get("floatingOverlayEnabled").asBoolean
+            if (root.has("autoModTimeoutEnabled")) prefs.autoModTimeoutEnabled = root.get("autoModTimeoutEnabled").asBoolean
+            if (root.has("autoModWarningEnabled")) prefs.autoModWarningEnabled = root.get("autoModWarningEnabled").asBoolean
+            if (root.has("autoModTimeoutSeconds")) prefs.autoModTimeoutSeconds = root.get("autoModTimeoutSeconds").asInt
 
             // 6. AI Bot Core & Identity Settings (Check botObj first, fallback to root)
             val botNameVal = botObj.get("botName") ?: root.get("botName")

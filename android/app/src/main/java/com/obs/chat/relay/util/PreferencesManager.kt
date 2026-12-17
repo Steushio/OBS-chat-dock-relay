@@ -131,6 +131,19 @@ class PreferencesManager(context: Context) {
         get() = prefs.getString("henrik_api_key", "") ?: ""
         set(value) = prefs.edit().putString("henrik_api_key", value).apply()
 
+    // Auto-Moderation & User Timeout
+    var autoModTimeoutEnabled: Boolean
+        get() = prefs.getBoolean("auto_mod_timeout_enabled", true)
+        set(value) = prefs.edit().putBoolean("auto_mod_timeout_enabled", value).apply()
+
+    var autoModWarningEnabled: Boolean
+        get() = prefs.getBoolean("auto_mod_warning_enabled", true)
+        set(value) = prefs.edit().putBoolean("auto_mod_warning_enabled", value).apply()
+
+    var autoModTimeoutSeconds: Int
+        get() = prefs.getInt("auto_mod_timeout_seconds", 300)
+        set(value) = prefs.edit().putInt("auto_mod_timeout_seconds", value).apply()
+
     // AI Provider Selection: "nvidia" | "opencode_zen" | "gemini" | "openai" | "ollama"
     var aiProvider: String
         get() = prefs.getString(KEY_AI_PROVIDER, "nvidia") ?: "nvidia"

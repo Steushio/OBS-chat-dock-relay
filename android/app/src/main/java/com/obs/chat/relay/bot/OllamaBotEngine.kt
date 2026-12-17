@@ -19,7 +19,8 @@ class OllamaBotEngine(
     private val onBotReply: (ChatMessage) -> Unit,
     private val onLog: (String, String) -> Unit,
     var getBotNames: (() -> List<String>)? = null,
-    var getStreamerNames: (() -> List<String>)? = null
+    var getStreamerNames: (() -> List<String>)? = null,
+    var onTimeoutUser: ((username: String, platform: String, originalMessage: String, reason: String) -> Unit)? = null
 ) {
 
     private val gson = Gson()
@@ -40,6 +41,13 @@ class OllamaBotEngine(
 
     // Cache of recent bot-sent message bodies to prevent echo loops
     private val recentSentBotMessages = Collections.synchronizedSet(mutableSetOf<String>())
+
+    // Deduplication cache for recently timed-out users (avoid spamming timeout actions)
+    private val recentTimedOutUsers = Collections.synchronizedMap(object : LinkedHashMap<String, Long>(50, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean {
+            return size > 100
+        }
+    })
 
     // Deduplication cache to strictly enforce ONE response per question/message (prevents double replies)
     private val recentAnsweredQuestions = Collections.synchronizedMap(object : LinkedHashMap<String, Long>(50, 0.75f, true) {
@@ -117,6 +125,35 @@ class OllamaBotEngine(
         // 3. Ignore streamer account (@steushio / broadcaster)
         if (isStreamerAccount(username, chat.badges)) return
 
+        // 3.5 Auto-Moderation & User Timeout (before @steushio filter so toxic @mentions are still caught)
+        if (prefs.autoModTimeoutEnabled && !isPrivilegedUser(chat.badges)) {
+            if (SEVERE_ABUSE_PATTERN.containsMatchIn(message)) {
+                executeTimeout(username, chat.platform, message, "Severe abusive language")
+                return
+            }
+            val isAiReady = prefs.ollamaEnabled ||
+                    (prefs.aiProvider == "nvidia" && prefs.nvidiaApiKey.isNotBlank()) ||
+                    (prefs.aiProvider == "opencode_zen" && prefs.opencodeZenApiKey.isNotBlank()) ||
+                    (prefs.aiProvider == "gemini" && prefs.geminiApiKey.isNotBlank()) ||
+                    (prefs.aiProvider == "openai" && prefs.openaiApiKey.isNotBlank())
+
+            if (isAiReady && SUSPICIOUS_MOD_PATTERN.containsMatchIn(message)) {
+                scope.launch {
+                    val isAbusive = classifyAbusiveWithAi(username, message)
+                    if (isAbusive) {
+                        executeTimeout(username, chat.platform, message, "AI flagged abusive/toxic chat")
+                    } else {
+                        continueChatProcessing(chat, username, message)
+                    }
+                }
+                return
+            }
+        }
+
+        continueChatProcessing(chat, username, message)
+    }
+
+    private fun continueChatProcessing(chat: ChatMessage, username: String, message: String) {
         // 4. Do not reply if viewer is talking to @steushio directly (not meant for the bot)
         val lowerMessage = message.lowercase()
         val botName = prefs.botName.lowercase().replace("@", "").trim()
@@ -536,6 +573,16 @@ class OllamaBotEngine(
 
     // 0. OpenCode Zen API (With Auto-Switching & Free Models Only Filter)
     companion object {
+        private val SEVERE_ABUSE_PATTERN = Regex(
+            """\b(madarchod|bhenchod|behenchod|bhosdike|bhosdiwale|chutiya|chutiye|randi|gandu|harami|haramzada|kys|kill\s+yourself|nigger|nigga|faggot|motherfucker|cunt|whore|slut|rape)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val SUSPICIOUS_MOD_PATTERN = Regex(
+            """\b(fuck|fucking|fucker|bitch|asshole|bastard|dick|cock|pussy|retard|idiot|stupid|dumbass|moron|loser|trash|garbage|pathetic|ugly|fat|die|kill|hate\s+you|shut\s+up|stfu|suck|bc|mc|bsdk|kutta|kutte|suar|saala|sale|bakwas|pagal|chut|loda|lauda|lund|gaand|gand)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
         val NVIDIA_FREE_MODELS = listOf(
             "nvidia/nemotron-3.5-lightning-30b-a3b",
             "meta/llama-3.2-90b-vision-instruct",
@@ -1167,6 +1214,145 @@ class OllamaBotEngine(
         seenChatters.clear()
         resetTimerState()
         onLog("[AI Bot] Memory, chatter cache, and timer state reset", "info")
+    }
+
+    private fun isPrivilegedUser(badges: List<String>): Boolean {
+        return badges.any {
+            it.equals("owner", ignoreCase = true) ||
+            it.equals("broadcaster", ignoreCase = true) ||
+            it.equals("moderator", ignoreCase = true) ||
+            it.equals("mod", ignoreCase = true)
+        }
+    }
+
+    private fun executeTimeout(username: String, platform: String, originalMessage: String, reason: String) {
+        val key = "${platform.lowercase()}:${username.lowercase().removePrefix("@")}"
+        val now = System.currentTimeMillis()
+        synchronized(recentTimedOutUsers) {
+            val last = recentTimedOutUsers[key]
+            if (last != null && (now - last) < 60_000L) {
+                return
+            }
+            recentTimedOutUsers[key] = now
+        }
+        onLog("🛡️ [Auto-Mod] Flagged @$username ($reason): \"$originalMessage\"", "warning")
+        onTimeoutUser?.invoke(username, platform, originalMessage, reason)
+    }
+
+    suspend fun classifyAbusiveWithAi(username: String, message: String): Boolean = withContext(Dispatchers.IO) {
+        val modPrompt = """
+            You are a strict live stream chat moderator for a gaming stream.
+            Analyze this message from user "$username": "$message"
+            Is it abusive, hateful, harassing, threatening, toxic personal attack, or severe profanity/slur (including English or Romanized Hindi/Hinglish abuse)?
+            Friendly banter, gaming hype, or mild expressions like "damn", "wtf", "bro what is going on", "shut up lol" are SAFE.
+            Reply with ONLY one word: TIMEOUT or SAFE.
+        """.trimIndent()
+
+        try {
+            val answer = when (prefs.aiProvider) {
+                "nvidia" -> {
+                    val key = prefs.nvidiaApiKey.trim()
+                    if (key.isBlank()) null else callOpenAiModeration(
+                        "https://integrate.api.nvidia.com/v1/chat/completions",
+                        key,
+                        prefs.nvidiaModel.ifEmpty { "nvidia/nemotron-3.5-lightning-30b-a3b" },
+                        modPrompt
+                    )
+                }
+                "opencode_zen" -> {
+                    val key = prefs.opencodeZenApiKey.trim()
+                    if (key.isBlank()) null else callOpenAiModeration(
+                        "https://opencode.ai/zen/v1/chat/completions",
+                        key,
+                        prefs.opencodeZenModel.ifEmpty { "big-pickle" },
+                        modPrompt
+                    )
+                }
+                "openai" -> {
+                    val key = prefs.openaiApiKey.trim()
+                    if (key.isBlank()) null else callOpenAiModeration(
+                        prefs.openaiBaseUrl.trimEnd('/') + "/chat/completions",
+                        key,
+                        prefs.openaiModel.ifEmpty { "gpt-4o-mini" },
+                        modPrompt
+                    )
+                }
+                "gemini" -> {
+                    val key = prefs.geminiApiKey.trim()
+                    if (key.isBlank()) null else callGeminiModeration(key, prefs.geminiModel.ifEmpty { "gemini-1.5-flash" }, modPrompt)
+                }
+                else -> {
+                    if (!prefs.ollamaEnabled) null else callOpenAiModeration(
+                        normalizeUrl(prefs.ollamaUrl) + "/v1/chat/completions",
+                        "",
+                        prefs.ollamaModel.ifEmpty { "qwen2.5:3b" },
+                        modPrompt
+                    )
+                }
+            }
+            val clean = answer?.trim()?.uppercase() ?: ""
+            clean.startsWith("TIMEOUT") || clean.contains("TIMEOUT")
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun callOpenAiModeration(url: String, apiKey: String, model: String, prompt: String): String? {
+        val msgArr = JsonArray().apply {
+            add(JsonObject().apply {
+                addProperty("role", "user")
+                addProperty("content", prompt)
+            })
+        }
+        val payload = JsonObject().apply {
+            addProperty("model", model)
+            add("messages", msgArr)
+            addProperty("max_tokens", 10)
+            addProperty("temperature", 0.0)
+        }
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+        if (apiKey.isNotBlank()) {
+            reqBuilder.header("Authorization", "Bearer $apiKey")
+        }
+        client.newCall(reqBuilder.build()).execute().use { resp ->
+            val body = resp.body?.string() ?: return null
+            if (!resp.isSuccessful) return null
+            val json = JsonParser.parseString(body).asJsonObject
+            return json.getAsJsonArray("choices")
+                ?.get(0)?.asJsonObject
+                ?.getAsJsonObject("message")
+                ?.get("content")?.asString
+        }
+    }
+
+    private fun callGeminiModeration(apiKey: String, model: String, prompt: String): String? {
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+        val parts = JsonArray().apply { add(JsonObject().apply { addProperty("text", prompt) }) }
+        val contents = JsonArray().apply { add(JsonObject().apply { add("parts", parts) }) }
+        val payload = JsonObject().apply {
+            add("contents", contents)
+            add("generationConfig", JsonObject().apply {
+                addProperty("maxOutputTokens", 10)
+                addProperty("temperature", 0.0)
+            })
+        }
+        val req = Request.Builder()
+            .url(url)
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        client.newCall(req).execute().use { resp ->
+            val body = resp.body?.string() ?: return null
+            if (!resp.isSuccessful) return null
+            val json = JsonParser.parseString(body).asJsonObject
+            return json.getAsJsonArray("candidates")
+                ?.get(0)?.asJsonObject
+                ?.getAsJsonObject("content")
+                ?.getAsJsonArray("parts")
+                ?.get(0)?.asJsonObject
+                ?.get("text")?.asString
+        }
     }
 
     fun stop() {

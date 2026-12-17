@@ -91,6 +91,10 @@ fun AiChatBotScreen() {
     var valRankTestResult by remember { mutableStateOf<String?>(null) }
     var isCheckingRank by remember { mutableStateOf(false) }
 
+    // Auto-Moderation states
+    var autoModEnabled by remember { mutableStateOf(prefs.autoModTimeoutEnabled) }
+    var autoModWarning by remember { mutableStateOf(prefs.autoModWarningEnabled) }
+
     // Test prompt states
     var testPrompt by remember { mutableStateOf("Why do you play without a keyboard?") }
     var testResponse by remember { mutableStateOf<String?>(null) }
@@ -1010,6 +1014,72 @@ fun AiChatBotScreen() {
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // 6.5 Auto-Moderation & User Timeout
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CardDark),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, BorderDark, RoundedCornerShape(16.dp))
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("🛡️ Auto-Moderation & Timeout", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextMain)
+                            Text("Cutiebot analyzes chat for toxic/abusive messages and times out offenders (5m)", fontSize = 11.sp, color = TextMuted)
+                        }
+                        Switch(
+                            checked = autoModEnabled,
+                            onCheckedChange = {
+                                autoModEnabled = it
+                                prefs.autoModTimeoutEnabled = it
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.Black,
+                                checkedTrackColor = KickGreen
+                            )
+                        )
+                    }
+
+                    if (autoModEnabled) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Post Timeout Notice in Chat", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = TextMain)
+                                Text("Announces when a user is timed out", fontSize = 11.sp, color = TextMuted)
+                            }
+                            Switch(
+                                checked = autoModWarning,
+                                onCheckedChange = {
+                                    autoModWarning = it
+                                    prefs.autoModWarningEnabled = it
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.Black,
+                                    checkedTrackColor = AccentPurple
+                                )
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Note: For YouTube timeouts to execute, ensure your Bot Account (@cutiebot.0) is a Moderator in YouTube Studio, or set YouTube Bot Identity to Broadcaster.",
+                            fontSize = 10.sp,
+                            color = AccentOrange
+                        )
                     }
                 }
             }
