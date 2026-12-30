@@ -624,7 +624,13 @@ fun AccountLoginDialog(
 
                                 // Genuine Chrome User-Agent matching the device's real Linux/Android platform
                                 // Prevents Google reCAPTCHA Enterprise & Cloudflare from flagging the session as a bot spoof
-                                settings.userAgentString = genuineAndroidUserAgent
+                                // Use Desktop Chrome UA for StreamElements so dashboard & Kick OAuth render properly
+                                settings.userAgentString = if (isStreamElements) {
+                                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                                } else {
+                                    genuineAndroidUserAgent
+                                }
+                                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
 
                                 // Strip X-Requested-With header so Google reCAPTCHA and Cloudflare treat WebView as clean Chrome
                                 if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
