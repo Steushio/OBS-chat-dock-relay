@@ -63,6 +63,14 @@ fun SettingsScreen() {
     val kickBotName by sessionManager.kickBotName.collectAsState()
     val kickBotEmail by sessionManager.kickBotEmail.collectAsState()
 
+    val seYtLoggedIn by sessionManager.seYtLoggedIn.collectAsState()
+    val seYtName by sessionManager.seYtName.collectAsState()
+    val seYtEmail by sessionManager.seYtEmail.collectAsState()
+
+    val seKickLoggedIn by sessionManager.seKickLoggedIn.collectAsState()
+    val seKickName by sessionManager.seKickName.collectAsState()
+    val seKickEmail by sessionManager.seKickEmail.collectAsState()
+
     val ytPostingMode by sessionManager.ytPostingModeFlow.collectAsState()
     val kickPostingMode by sessionManager.kickPostingModeFlow.collectAsState()
 
@@ -464,6 +472,54 @@ fun SettingsScreen() {
                             activeLoginType = AccountType.KICK_BOT
                         },
                         onDisconnect = { sessionManager.logout(AccountType.KICK_BOT) }
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // 5. StreamElements (YouTube Login)
+                    AccountDetailCard(
+                        title = "StreamElements (YouTube)",
+                        roleTag = "SE • YouTube",
+                        isLoggedIn = seYtLoggedIn,
+                        channelName = seYtName,
+                        email = seYtEmail,
+                        color = AccentBlue,
+                        supportsChannelSwitch = false,
+                        onConnect = {
+                            isChannelSwitcherMode = false
+                            isAccountSwitcherMode = false
+                            activeLoginType = AccountType.SE_YOUTUBE
+                        },
+                        onSwitchAccount = {
+                            isChannelSwitcherMode = false
+                            isAccountSwitcherMode = true
+                            activeLoginType = AccountType.SE_YOUTUBE
+                        },
+                        onDisconnect = { sessionManager.logout(AccountType.SE_YOUTUBE) }
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // 6. StreamElements (Kick Login)
+                    AccountDetailCard(
+                        title = "StreamElements (Kick)",
+                        roleTag = "SE • Kick",
+                        isLoggedIn = seKickLoggedIn,
+                        channelName = seKickName,
+                        email = seKickEmail,
+                        color = KickGreen,
+                        supportsChannelSwitch = false,
+                        onConnect = {
+                            isChannelSwitcherMode = false
+                            isAccountSwitcherMode = false
+                            activeLoginType = AccountType.SE_KICK
+                        },
+                        onSwitchAccount = {
+                            isChannelSwitcherMode = false
+                            isAccountSwitcherMode = true
+                            activeLoginType = AccountType.SE_KICK
+                        },
+                        onDisconnect = { sessionManager.logout(AccountType.SE_KICK) }
                     )
 
                     Spacer(modifier = Modifier.height(14.dp))

@@ -61,6 +61,7 @@ fun AccountLoginDialog(
     var activeCookieManager by remember { mutableStateOf<CookieManager?>(null) }
 
     val isKick = accountType == AccountType.KICK_BROADCASTER || accountType == AccountType.KICK_BOT
+    val isStreamElements = accountType == AccountType.SE_YOUTUBE || accountType == AccountType.SE_KICK
 
     val title = when {
         isChannelSwitcher -> "🔄 Switch Channel (${if (accountType == AccountType.YT_BOT) "Bot" else "Streamer"})"
@@ -70,6 +71,8 @@ fun AccountLoginDialog(
             AccountType.YT_BOT -> "Sign In: YouTube Dedicated Bot Account"
             AccountType.KICK_BROADCASTER -> "Sign In: Kick Streamer Account"
             AccountType.KICK_BOT -> "Sign In: Kick Dedicated Bot Account"
+            AccountType.SE_YOUTUBE -> "Sign In: StreamElements (YouTube)"
+            AccountType.SE_KICK -> "Sign In: StreamElements (Kick)"
         }
     }
 
@@ -80,12 +83,16 @@ fun AccountLoginDialog(
                 "https://accounts.google.com/AddSession?service=youtube&continue=https%3A%2F%2Fstudio.youtube.com%2F"
             AccountType.KICK_BROADCASTER, AccountType.KICK_BOT ->
                 "https://kick.com/login"
+            AccountType.SE_YOUTUBE, AccountType.SE_KICK ->
+                "https://streamelements.com/login"
         }
         else -> when (accountType) {
             AccountType.YT_BROADCASTER, AccountType.YT_BOT ->
                 "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fstudio.youtube.com%2F"
             AccountType.KICK_BROADCASTER, AccountType.KICK_BOT ->
                 "https://kick.com/login"
+            AccountType.SE_YOUTUBE, AccountType.SE_KICK ->
+                "https://streamelements.com/login"
         }
     }
 
@@ -349,6 +356,60 @@ fun AccountLoginDialog(
         }
     }
 
+    fun handleStreamElementsSuccess(detectedUser: String, email: String, token: String) {
+        if (isVerifying) return
+        val cleanUser = detectedUser.trim()
+        if (cleanUser.isBlank() || cleanUser.equals("null", ignoreCase = true)) return
+        isVerifying = true
+        val cm = activeCookieManager ?: CookieManager.getInstance()
+        val rawCookies = cm.getCookie("https://streamelements.com") ?: ""
+        val label = if (accountType == AccountType.SE_KICK) "Kick" else "YouTube"
+        Toast.makeText(context, "🎉 StreamElements ($label) authenticated as: $cleanUser!", Toast.LENGTH_SHORT).show()
+        onLoginSuccess(cleanUser, email.trim(), token.ifEmpty { rawCookies })
+    }
+
+    fun checkStreamElementsAuth(web: WebView) {
+        if (isVerifying) return
+        web.evaluateJavascript(
+            """
+            (function() {
+                try {
+                    const href = window.location.href || '';
+                    if (!href.includes('streamelements.com') || href.includes('/login')) return;
+                    let token = '';
+                    for (let i = 0; i < localStorage.length; i++) {
+                        const k = localStorage.key(i);
+                        const v = localStorage.getItem(k) || '';
+                        if ((k && (k.includes('token') || k.includes('jwt') || k.includes('auth'))) || v.startsWith('eyJ')) {
+                            try {
+                                const parsed = JSON.parse(v);
+                                if (parsed?.token) { token = parsed.token; break; }
+                                if (parsed?.jwt) { token = parsed.jwt; break; }
+                            } catch(e) {
+                                if (v.startsWith('eyJ')) { token = v; break; }
+                            }
+                        }
+                    }
+                    const headers = token ? { 'Authorization': 'Bearer ' + token } : {};
+                    fetch('https://api.streamelements.com/kappa/v2/channels/me', {
+                        credentials: 'include',
+                        headers: headers
+                    }).then(r => r.ok ? r.json() : null).then(d => {
+                        if (d && (d.displayName || d.username || d.alias)) {
+                            const u = d.displayName || d.username || d.alias;
+                            const e = d.email || '';
+                            if (window.SEAuthBridge) {
+                                window.SEAuthBridge.onUserDetected(u, e, token || '');
+                            }
+                        }
+                    }).catch(() => {});
+                } catch(e) {}
+            })();
+            """.trimIndent(),
+            null
+        )
+    }
+
     // Periodic poll for Kick authentication state and auto-open login form
     LaunchedEffect(webViewInstance) {
         if (isKick) {
@@ -362,6 +423,13 @@ fun AccountLoginDialog(
                 webViewInstance?.let { web ->
                     web.evaluateJavascript(kickModalFixJs, null)
                     checkKickAuth(web, activeCookieManager)
+                }
+            }
+        } else if (isStreamElements) {
+            while (true) {
+                delay(2500)
+                webViewInstance?.let { web ->
+                    checkStreamElementsAuth(web)
                 }
             }
         }
@@ -424,6 +492,14 @@ fun AccountLoginDialog(
                             }) {
                                 Icon(Icons.Default.Check, contentDescription = "Verify Login", tint = KickGreen)
                             }
+                        } else if (isStreamElements) {
+                            IconButton(onClick = {
+                                webViewInstance?.let { web ->
+                                    checkStreamElementsAuth(web)
+                                }
+                            }) {
+                                Icon(Icons.Default.Check, contentDescription = "Verify StreamElements Login", tint = KickGreen)
+                            }
                         }
 
                         // Open in External Chrome
@@ -448,7 +524,7 @@ fun AccountLoginDialog(
                                     try {
                                         localStorage.clear();
                                         sessionStorage.clear();
-                                        window.location.href = 'https://kick.com/login';
+                                        window.location.href = '${if (isStreamElements) "https://streamelements.com/login" else "https://kick.com/login"}';
                                     } catch(e) {
                                         window.location.reload();
                                     }
@@ -485,7 +561,12 @@ fun AccountLoginDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (isKick) "💡 Tip: Enter your Kick Email/Username & Password below, or tap 'Open Form'" else "💡 Tip: You can also use 'Sync from PC' in Settings to copy your already logged-in session instantly!",
+                            text = when {
+                                isKick -> "💡 Tip: Enter your Kick Email/Username & Password below, or tap 'Open Form'"
+                                accountType == AccountType.SE_KICK -> "💡 Tip: Tap 'Kick' on StreamElements below to sign in with your Kick account."
+                                accountType == AccountType.SE_YOUTUBE -> "💡 Tip: Tap 'YouTube' on StreamElements below to sign in with your YouTube account."
+                                else -> "💡 Tip: You can also use 'Sync from PC' in Settings to copy your already logged-in session instantly!"
+                            },
                             fontSize = 10.sp,
                             color = Color(0xFFA1A1AA),
                             modifier = Modifier.weight(1f)
@@ -542,6 +623,8 @@ fun AccountLoginDialog(
                                     AccountType.YT_BOT -> "persist_youtube_bot"
                                     AccountType.KICK_BROADCASTER -> "persist_kick"
                                     AccountType.KICK_BOT -> "persist_kick_bot"
+                                    AccountType.SE_YOUTUBE -> "persist_se_youtube"
+                                    AccountType.SE_KICK -> "persist_se_kick"
                                 }
 
                                 val cookieManager: CookieManager = if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) {
@@ -570,6 +653,21 @@ fun AccountLoginDialog(
                                         },
                                         "KickAuthBridge"
                                     )
+                                } else if (isStreamElements) {
+                                    addJavascriptInterface(
+                                        object {
+                                            @android.webkit.JavascriptInterface
+                                            fun onUserDetected(username: String?, email: String?, token: String?) {
+                                                val u = username ?: ""
+                                                val e = email ?: ""
+                                                val t = token ?: ""
+                                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                    handleStreamElementsSuccess(u, e, t)
+                                                }
+                                            }
+                                        },
+                                        "SEAuthBridge"
+                                    )
                                 }
 
                                 webChromeClient = WebChromeClient()
@@ -596,7 +694,7 @@ fun AccountLoginDialog(
                                         val isYouTubeLoggedIn = (targetUrl.contains("studio.youtube.com") ||
                                                 (targetUrl.contains("youtube.com") && !targetUrl.contains("accounts.google.com") && !targetUrl.contains("signin") && !targetUrl.contains("ServiceLogin")))
 
-                                        if (!isKick && isYouTubeLoggedIn && !targetUrl.contains("channel_switcher")) {
+                                        if (!isKick && !isStreamElements && isYouTubeLoggedIn && !targetUrl.contains("channel_switcher")) {
                                             isVerifying = true
                                             view?.evaluateJavascript(
                                                 """
@@ -680,6 +778,11 @@ fun AccountLoginDialog(
                                         if (isKick) {
                                             view?.evaluateJavascript(kickModalFixJs, null)
                                             checkKickAuth(this@apply, cookieManager)
+                                        }
+
+                                        // 3. StreamElements Verification
+                                        if (isStreamElements && targetUrl.contains("streamelements.com") && !targetUrl.contains("/login")) {
+                                            checkStreamElementsAuth(this@apply)
                                         }
                                     }
                                 }
