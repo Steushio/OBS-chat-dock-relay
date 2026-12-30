@@ -58,6 +58,8 @@ fun AccountLoginDialog(
     var isVerifying by remember { mutableStateOf(false) }
     var showManualKickEntry by remember { mutableStateOf(false) }
     var manualUsername by remember { mutableStateOf("") }
+    var showManualSeEntry by remember { mutableStateOf(false) }
+    var manualSeJwt by remember { mutableStateOf("") }
     var activeCookieManager by remember { mutableStateOf<CookieManager?>(null) }
 
     val isKick = accountType == AccountType.KICK_BROADCASTER || accountType == AccountType.KICK_BOT
@@ -377,28 +379,26 @@ fun AccountLoginDialog(
                     const href = window.location.href || '';
                     if (!href.includes('streamelements.com') || href.includes('/login')) return;
                     let token = '';
-                    const storages = [window.localStorage, window.sessionStorage];
-                    for (const st of storages) {
-                        if (!st) continue;
-                        for (let i = 0; i < st.length; i++) {
-                            const k = st.key(i);
-                            const v = st.getItem(k) || '';
-                            if ((k && (k.includes('token') || k.includes('jwt') || k.includes('auth') || k.includes('session'))) || v.startsWith('eyJ')) {
-                                try {
-                                    const parsed = JSON.parse(v);
-                                    if (parsed?.token) { token = parsed.token; break; }
-                                    if (parsed?.jwt) { token = parsed.jwt; break; }
-                                    if (parsed?.accessToken) { token = parsed.accessToken; break; }
-                                } catch(e) {
-                                    if (v.startsWith('eyJ')) { token = v.replace(/^"|"$/g, ''); break; }
-                                }
+                    const urlMatch = href.match(/[?&#](?:token|jwt)=([^&#]+)/i);
+                    if (urlMatch) token = decodeURIComponent(urlMatch[1]);
+
+                    const jwtRegex = /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/;
+                    if (!token) {
+                        const storages = [window.localStorage, window.sessionStorage];
+                        for (const st of storages) {
+                            if (!st) continue;
+                            for (let i = 0; i < st.length; i++) {
+                                const k = st.key(i);
+                                const v = st.getItem(k) || '';
+                                const m = v.match(jwtRegex);
+                                if (m) { token = m[0]; break; }
                             }
+                            if (token) break;
                         }
-                        if (token) break;
                     }
                     if (!token && document.cookie) {
-                        const m = document.cookie.match(/(?:^|;\s*)(?:se_token|token|jwt)=([^;]+)/);
-                        if (m) token = decodeURIComponent(m[1]);
+                        const m = document.cookie.match(jwtRegex);
+                        if (m) token = m[0];
                     }
                     if (!token) return;
 
@@ -503,6 +503,9 @@ fun AccountLoginDialog(
                                 Icon(Icons.Default.Check, contentDescription = "Verify Login", tint = KickGreen)
                             }
                         } else if (isStreamElements) {
+                            IconButton(onClick = { showManualSeEntry = true }) {
+                                Icon(Icons.Default.Edit, contentDescription = "Paste JWT Token", tint = AccentBlue)
+                            }
                             IconButton(onClick = {
                                 webViewInstance?.let { web ->
                                     checkStreamElementsAuth(web)
@@ -861,6 +864,59 @@ fun AccountLoginDialog(
             },
             dismissButton = {
                 TextButton(onClick = { showManualKickEntry = false }) {
+                    Text("Cancel", color = Color.Gray)
+                }
+            },
+            containerColor = CardDark
+        )
+    }
+
+    // Manual StreamElements JWT Token Entry Fallback Dialog
+    if (showManualSeEntry) {
+        val label = if (accountType == AccountType.SE_KICK) "Kick" else "YouTube"
+        AlertDialog(
+            onDismissRequest = { showManualSeEntry = false },
+            title = {
+                Text(
+                    "🔑 Paste StreamElements JWT ($label)",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = TextMain
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        "If the StreamElements dashboard is blank in WebView, open streamelements.com/dashboard/account/channels in Chrome, enable 'Show Secrets', copy your JWT Token, and paste it here:",
+                        fontSize = 12.sp,
+                        color = Color.LightGray
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = manualSeJwt,
+                        onValueChange = { manualSeJwt = it },
+                        label = { Text("StreamElements JWT Token (eyJ...)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val cleanJwt = manualSeJwt.trim()
+                        if (cleanJwt.isNotBlank()) {
+                            showManualSeEntry = false
+                            handleStreamElementsSuccess("StreamElements ($label)", "", cleanJwt)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = Color.Black)
+                ) {
+                    Text("Save & Connect", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showManualSeEntry = false }) {
                     Text("Cancel", color = Color.Gray)
                 }
             },
