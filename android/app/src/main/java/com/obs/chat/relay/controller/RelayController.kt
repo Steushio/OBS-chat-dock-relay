@@ -65,6 +65,13 @@ class RelayController(private val context: Context) {
         onLog = { msg, type -> logSystem(msg, type) }
     )
 
+    // StreamElements Recent Events Monitor (Followers, Subscribers, Tips, Super Chats)
+    val streamElementsMonitor = com.obs.chat.relay.capture.StreamElementsMonitor(
+        sessionManager = sessionManager,
+        onAlertEvent = { alert -> handleIncomingChatEvent(alert) },
+        onLog = { msg, type -> logSystem(msg, type) }
+    )
+
     // Full Ollama AI Bot Engine
     val ollamaBot = OllamaBotEngine(
         prefs = prefs,
@@ -391,8 +398,9 @@ class RelayController(private val context: Context) {
             remoteTransmitter.start()
         }
 
-        // 6. Start AI Bot Timers
+        // 6. Start AI Bot Timers & StreamElements Monitor
         ollamaBot.startTimers()
+        streamElementsMonitor.start()
 
         _isServerRunning.value = true
         logSystem("Relay Service active! Connect OBS to http://${_localIp.value}:$httpPort/chatdock.html", "success")
@@ -412,6 +420,8 @@ class RelayController(private val context: Context) {
 
         kickCapture?.stop()
         kickCapture = null
+
+        streamElementsMonitor.stop()
 
         remoteTransmitter.stop()
 

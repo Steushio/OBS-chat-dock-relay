@@ -138,6 +138,14 @@ class AccountSessionManager(
         kickPostingMode = mode
     }
 
+    fun getSeToken(type: AccountType): String {
+        return when (type) {
+            AccountType.SE_YOUTUBE -> prefs.getString("se_yt_token", "") ?: ""
+            AccountType.SE_KICK -> prefs.getString("se_kick_token", "") ?: ""
+            else -> ""
+        }
+    }
+
     fun saveLogin(type: AccountType, username: String, email: String = "", token: String = "") {
         when (type) {
             AccountType.YT_BROADCASTER -> {

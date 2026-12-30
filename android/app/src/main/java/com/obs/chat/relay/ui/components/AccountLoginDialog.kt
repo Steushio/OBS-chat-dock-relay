@@ -377,29 +377,39 @@ fun AccountLoginDialog(
                     const href = window.location.href || '';
                     if (!href.includes('streamelements.com') || href.includes('/login')) return;
                     let token = '';
-                    for (let i = 0; i < localStorage.length; i++) {
-                        const k = localStorage.key(i);
-                        const v = localStorage.getItem(k) || '';
-                        if ((k && (k.includes('token') || k.includes('jwt') || k.includes('auth'))) || v.startsWith('eyJ')) {
-                            try {
-                                const parsed = JSON.parse(v);
-                                if (parsed?.token) { token = parsed.token; break; }
-                                if (parsed?.jwt) { token = parsed.jwt; break; }
-                            } catch(e) {
-                                if (v.startsWith('eyJ')) { token = v; break; }
+                    const storages = [window.localStorage, window.sessionStorage];
+                    for (const st of storages) {
+                        if (!st) continue;
+                        for (let i = 0; i < st.length; i++) {
+                            const k = st.key(i);
+                            const v = st.getItem(k) || '';
+                            if ((k && (k.includes('token') || k.includes('jwt') || k.includes('auth') || k.includes('session'))) || v.startsWith('eyJ')) {
+                                try {
+                                    const parsed = JSON.parse(v);
+                                    if (parsed?.token) { token = parsed.token; break; }
+                                    if (parsed?.jwt) { token = parsed.jwt; break; }
+                                    if (parsed?.accessToken) { token = parsed.accessToken; break; }
+                                } catch(e) {
+                                    if (v.startsWith('eyJ')) { token = v.replace(/^"|"$/g, ''); break; }
+                                }
                             }
                         }
+                        if (token) break;
                     }
-                    const headers = token ? { 'Authorization': 'Bearer ' + token } : {};
+                    if (!token && document.cookie) {
+                        const m = document.cookie.match(/(?:^|;\s*)(?:se_token|token|jwt)=([^;]+)/);
+                        if (m) token = decodeURIComponent(m[1]);
+                    }
+                    if (!token) return;
+
                     fetch('https://api.streamelements.com/kappa/v2/channels/me', {
-                        credentials: 'include',
-                        headers: headers
+                        headers: { 'Authorization': 'Bearer ' + token }
                     }).then(r => r.ok ? r.json() : null).then(d => {
                         if (d && (d.displayName || d.username || d.alias)) {
                             const u = d.displayName || d.username || d.alias;
                             const e = d.email || '';
                             if (window.SEAuthBridge) {
-                                window.SEAuthBridge.onUserDetected(u, e, token || '');
+                                window.SEAuthBridge.onUserDetected(u, e, token);
                             }
                         }
                     }).catch(() => {});
