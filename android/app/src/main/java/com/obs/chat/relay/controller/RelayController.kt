@@ -68,7 +68,10 @@ class RelayController(private val context: Context) {
     // StreamElements Recent Events Monitor (Followers, Subscribers, Tips, Super Chats)
     val streamElementsMonitor = com.obs.chat.relay.capture.StreamElementsMonitor(
         sessionManager = sessionManager,
-        onAlertEvent = { alert -> handleIncomingChatEvent(alert) },
+        onAlertEvent = { alert ->
+            handleIncomingChatEvent(alert)
+            ollamaBot.greetStreamElementsEvent(alert)
+        },
         onLog = { msg, type -> logSystem(msg, type) }
     )
 

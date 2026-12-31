@@ -110,9 +110,10 @@ class StreamElementsMonitor(
 
                 val mappedType = when (eventTypeRaw) {
                     "follow" -> "follow"
-                    "subscriber", "sub", "sponsor" -> if (provider == "youtube") "membership" else "subscription"
+                    "sponsor" -> "membership"
+                    "subscriber", "sub" -> "subscription"
                     "tip", "superchat", "cheer" -> "superchat"
-                    "raid", "host" -> "alert"
+                    "raid", "host" -> "raid"
                     else -> "alert"
                 }
 

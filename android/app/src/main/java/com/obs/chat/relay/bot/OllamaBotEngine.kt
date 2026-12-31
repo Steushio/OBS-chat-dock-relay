@@ -302,6 +302,68 @@ class OllamaBotEngine(
         onBotReply(subAlert)
     }
 
+    fun greetStreamElementsEvent(alert: ChatMessage) {
+        val rawUser = alert.username.trim().removePrefix("@")
+        if (rawUser.isBlank()) return
+
+        val dedupeKey = alert.id.ifBlank { "se_${alert.platform}_${alert.type}_${rawUser.lowercase()}" }
+        if (recentGreetedSubs.contains(dedupeKey)) return
+        recentGreetedSubs.add(dedupeKey)
+        if (recentGreetedSubs.size > 300) {
+            recentGreetedSubs.clear()
+            recentGreetedSubs.add(dedupeKey)
+        }
+
+        val platform = alert.platform.lowercase().ifBlank { "youtube" }
+        val platformLabel = if (platform == "kick") "Kick" else "YouTube"
+        val isAiActive = prefs.ollamaEnabled ||
+                (prefs.aiProvider == "nvidia" && prefs.nvidiaApiKey.isNotBlank()) ||
+                (prefs.aiProvider == "opencode_zen" && prefs.opencodeZenApiKey.isNotBlank()) ||
+                (prefs.aiProvider == "gemini" && prefs.geminiApiKey.isNotBlank()) ||
+                (prefs.aiProvider == "openai" && prefs.openaiApiKey.isNotBlank())
+
+        val fallbackGreeting = when (alert.type.lowercase()) {
+            "follow" -> if (platform == "kick") {
+                "@$rawUser thanks for following on Kick! Welcome to the family! 🎉"
+            } else {
+                "@$rawUser thanks for subscribing to the YouTube channel! Welcome aboard! 🎉"
+            }
+            "membership" -> "@$rawUser thanks for joining the YouTube channel! Welcome aboard! ⭐"
+            "subscription" -> if (platform == "kick") {
+                "@$rawUser thanks for subscribing on Kick! Welcome to the family! 💚"
+            } else {
+                "@$rawUser thanks for subscribing to the YouTube channel! Welcome aboard! 🎉"
+            }
+            "superchat" -> "@$rawUser thank you so much for the ${alert.amount ?: "tip"} on $platformLabel! Much love! 💖"
+            "raid" -> "@$rawUser thanks for the raid on $platformLabel! Welcome everyone! 🚀"
+            else -> "@$rawUser thanks for the support on $platformLabel! Welcome to the family! 🎉"
+        }
+
+        if (!isAiActive) {
+            dispatchBotReply(fallbackGreeting, platform)
+            return
+        }
+
+        scope.launch {
+            val actionDesc = when (alert.type.lowercase()) {
+                "follow" -> if (platform == "kick") "just followed on Kick" else "just subscribed on YouTube"
+                "membership" -> "just joined as a member on YouTube"
+                "subscription" -> "just subscribed on $platformLabel"
+                "superchat" -> "just sent ${alert.amount ?: "a tip"} on $platformLabel"
+                "raid" -> "just raided on $platformLabel"
+                else -> "just supported the stream on $platformLabel"
+            }
+            val prompt = "Viewer $rawUser $actionDesc! Give them a warm, hype, 1-sentence shoutout thanking them for $platformLabel and welcoming them to the family/aboard (under 15 words). Output ONLY the shoutout."
+            val aiReply = generateUnifiedAiResponse(prompt, rawUser)
+            val finalGreeting = if (!aiReply.isNullOrBlank() && !aiReply.startsWith("Please configure")) {
+                if (aiReply.contains(rawUser, ignoreCase = true)) aiReply else "@$rawUser $aiReply"
+            } else {
+                fallbackGreeting
+            }
+            dispatchBotReply(finalGreeting, platform)
+        }
+    }
+
     fun isBotAccount(username: String, badges: List<String> = emptyList()): Boolean {
         if (badges.any { it.equals("bot", ignoreCase = true) }) return true
 
