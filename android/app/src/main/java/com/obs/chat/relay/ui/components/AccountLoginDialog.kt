@@ -58,12 +58,12 @@ fun AccountLoginDialog(
     var isVerifying by remember { mutableStateOf(false) }
     var showManualKickEntry by remember { mutableStateOf(false) }
     var manualUsername by remember { mutableStateOf("") }
-    var showManualSeEntry by remember { mutableStateOf(false) }
-    var manualSeJwt by remember { mutableStateOf("") }
+    var showManualSlEntry by remember { mutableStateOf(false) }
+    var manualSlToken by remember { mutableStateOf("") }
     var activeCookieManager by remember { mutableStateOf<CookieManager?>(null) }
 
     val isKick = accountType == AccountType.KICK_BROADCASTER || accountType == AccountType.KICK_BOT
-    val isStreamElements = accountType == AccountType.SE_YOUTUBE || accountType == AccountType.SE_KICK
+    val isStreamlabs = accountType == AccountType.SL_YOUTUBE || accountType == AccountType.SL_KICK
 
     val title = when {
         isChannelSwitcher -> "🔄 Switch Channel (${if (accountType == AccountType.YT_BOT) "Bot" else "Streamer"})"
@@ -73,8 +73,8 @@ fun AccountLoginDialog(
             AccountType.YT_BOT -> "Sign In: YouTube Dedicated Bot Account"
             AccountType.KICK_BROADCASTER -> "Sign In: Kick Streamer Account"
             AccountType.KICK_BOT -> "Sign In: Kick Dedicated Bot Account"
-            AccountType.SE_YOUTUBE -> "Sign In: StreamElements (YouTube)"
-            AccountType.SE_KICK -> "Sign In: StreamElements (Kick)"
+            AccountType.SL_YOUTUBE -> "Sign In: Streamlabs (YouTube)"
+            AccountType.SL_KICK -> "Sign In: Streamlabs (Kick)"
         }
     }
 
@@ -85,16 +85,16 @@ fun AccountLoginDialog(
                 "https://accounts.google.com/AddSession?service=youtube&continue=https%3A%2F%2Fstudio.youtube.com%2F"
             AccountType.KICK_BROADCASTER, AccountType.KICK_BOT ->
                 "https://kick.com/login"
-            AccountType.SE_YOUTUBE, AccountType.SE_KICK ->
-                "https://streamelements.com/login"
+            AccountType.SL_YOUTUBE, AccountType.SL_KICK ->
+                "https://streamlabs.com/login"
         }
         else -> when (accountType) {
             AccountType.YT_BROADCASTER, AccountType.YT_BOT ->
                 "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fstudio.youtube.com%2F"
             AccountType.KICK_BROADCASTER, AccountType.KICK_BOT ->
                 "https://kick.com/login"
-            AccountType.SE_YOUTUBE, AccountType.SE_KICK ->
-                "https://streamelements.com/login"
+            AccountType.SL_YOUTUBE, AccountType.SL_KICK ->
+                "https://streamlabs.com/login"
         }
     }
 
@@ -358,61 +358,52 @@ fun AccountLoginDialog(
         }
     }
 
-    fun handleStreamElementsSuccess(detectedUser: String, email: String, token: String) {
+    fun handleStreamlabsSuccess(detectedUser: String, email: String, token: String) {
         if (isVerifying) return
         val cleanUser = detectedUser.trim()
         if (cleanUser.isBlank() || cleanUser.equals("null", ignoreCase = true)) return
         isVerifying = true
         val cm = activeCookieManager ?: CookieManager.getInstance()
-        val rawCookies = cm.getCookie("https://streamelements.com") ?: ""
-        val label = if (accountType == AccountType.SE_KICK) "Kick" else "YouTube"
-        Toast.makeText(context, "🎉 StreamElements ($label) authenticated as: $cleanUser!", Toast.LENGTH_SHORT).show()
+        val rawCookies = cm.getCookie("https://streamlabs.com") ?: ""
+        val label = if (accountType == AccountType.SL_KICK) "Kick" else "YouTube"
+        Toast.makeText(context, "🎉 Streamlabs ($label) authenticated as: $cleanUser!", Toast.LENGTH_SHORT).show()
         onLoginSuccess(cleanUser, email.trim(), token.ifEmpty { rawCookies })
     }
 
-    fun checkStreamElementsAuth(web: WebView) {
+    fun checkStreamlabsAuth(web: WebView) {
         if (isVerifying) return
+        val defaultLabel = if (accountType == AccountType.SL_KICK) "Streamlabs (Kick)" else "Streamlabs (YouTube)"
         web.evaluateJavascript(
             """
             (function() {
                 try {
                     const href = window.location.href || '';
-                    if (!href.includes('streamelements.com') || href.includes('/login')) return;
-                    let token = '';
-                    const urlMatch = href.match(/[?&#](?:token|jwt)=([^&#]+)/i);
-                    if (urlMatch) token = decodeURIComponent(urlMatch[1]);
-
-                    const jwtRegex = /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/;
-                    if (!token) {
-                        const storages = [window.localStorage, window.sessionStorage];
-                        for (const st of storages) {
-                            if (!st) continue;
-                            for (let i = 0; i < st.length; i++) {
-                                const k = st.key(i);
-                                const v = st.getItem(k) || '';
-                                const m = v.match(jwtRegex);
-                                if (m) { token = m[0]; break; }
-                            }
-                            if (token) break;
+                    if (!href.includes('streamlabs.com') || href.includes('/login') || href.includes('/oauth')) return;
+                    const tryFetch = async (url) => {
+                        try {
+                            const r = await fetch(url, { credentials: 'include' });
+                            if (r.ok) return await r.json();
+                        } catch(e) {}
+                        return null;
+                    };
+                    (async () => {
+                        let d = await tryFetch('/api/v5/slobs/user/info');
+                        if (!d) d = await tryFetch('/api/v5/user/info');
+                        let u = '';
+                        let e = '';
+                        let tok = '';
+                        if (d) {
+                            u = d.youtube?.name || d.kick?.name || d.twitch?.display_name || d.twitch?.name || d.streamlabs?.display_name || d.display_name || d.username || d.name || '';
+                            e = d.email || d.streamlabs?.email || '';
+                            tok = d.socket_token || d.token || '';
                         }
-                    }
-                    if (!token && document.cookie) {
-                        const m = document.cookie.match(jwtRegex);
-                        if (m) token = m[0];
-                    }
-                    if (!token) return;
-
-                    fetch('https://api.streamelements.com/kappa/v2/channels/me', {
-                        headers: { 'Authorization': 'Bearer ' + token }
-                    }).then(r => r.ok ? r.json() : null).then(d => {
-                        if (d && (d.displayName || d.username || d.alias)) {
-                            const u = d.displayName || d.username || d.alias;
-                            const e = d.email || '';
-                            if (window.SEAuthBridge) {
-                                window.SEAuthBridge.onUserDetected(u, e, token);
-                            }
+                        if (!u && href.includes('/dashboard')) {
+                            u = '$defaultLabel';
                         }
-                    }).catch(() => {});
+                        if (u && window.SLAuthBridge) {
+                            window.SLAuthBridge.onUserDetected(u, e, tok);
+                        }
+                    })();
                 } catch(e) {}
             })();
             """.trimIndent(),
@@ -435,11 +426,11 @@ fun AccountLoginDialog(
                     checkKickAuth(web, activeCookieManager)
                 }
             }
-        } else if (isStreamElements) {
+        } else if (isStreamlabs) {
             while (true) {
                 delay(2500)
                 webViewInstance?.let { web ->
-                    checkStreamElementsAuth(web)
+                    checkStreamlabsAuth(web)
                 }
             }
         }
@@ -502,16 +493,16 @@ fun AccountLoginDialog(
                             }) {
                                 Icon(Icons.Default.Check, contentDescription = "Verify Login", tint = KickGreen)
                             }
-                        } else if (isStreamElements) {
-                            IconButton(onClick = { showManualSeEntry = true }) {
-                                Icon(Icons.Default.Edit, contentDescription = "Paste JWT Token", tint = AccentBlue)
+                        } else if (isStreamlabs) {
+                            IconButton(onClick = { showManualSlEntry = true }) {
+                                Icon(Icons.Default.Edit, contentDescription = "Paste Socket Token", tint = AccentBlue)
                             }
                             IconButton(onClick = {
                                 webViewInstance?.let { web ->
-                                    checkStreamElementsAuth(web)
+                                    checkStreamlabsAuth(web)
                                 }
                             }) {
-                                Icon(Icons.Default.Check, contentDescription = "Verify StreamElements Login", tint = KickGreen)
+                                Icon(Icons.Default.Check, contentDescription = "Verify Streamlabs Login", tint = KickGreen)
                             }
                         }
 
@@ -537,7 +528,7 @@ fun AccountLoginDialog(
                                     try {
                                         localStorage.clear();
                                         sessionStorage.clear();
-                                        window.location.href = '${if (isStreamElements) "https://streamelements.com/login" else "https://kick.com/login"}';
+                                        window.location.href = '${if (isStreamlabs) "https://streamlabs.com/login" else "https://kick.com/login"}';
                                     } catch(e) {
                                         window.location.reload();
                                     }
@@ -576,8 +567,8 @@ fun AccountLoginDialog(
                         Text(
                             text = when {
                                 isKick -> "💡 Tip: Enter your Kick Email/Username & Password below, or tap 'Open Form'"
-                                accountType == AccountType.SE_KICK -> "💡 Tip: Tap 'Kick' on StreamElements below to sign in with your Kick account."
-                                accountType == AccountType.SE_YOUTUBE -> "💡 Tip: Tap 'YouTube' on StreamElements below to sign in with your YouTube account."
+                                accountType == AccountType.SL_KICK -> "💡 Tip: Tap 'Kick' on Streamlabs below to sign in with your Kick account."
+                                accountType == AccountType.SL_YOUTUBE -> "💡 Tip: Tap 'YouTube' on Streamlabs below to sign in with your YouTube account."
                                 else -> "💡 Tip: You can also use 'Sync from PC' in Settings to copy your already logged-in session instantly!"
                             },
                             fontSize = 10.sp,
@@ -629,7 +620,7 @@ fun AccountLoginDialog(
                                 // Genuine Chrome User-Agent matching the device's real Linux/Android platform
                                 // Prevents Google reCAPTCHA Enterprise & Cloudflare from flagging the session as a bot spoof
                                 // Use Desktop Chrome UA for StreamElements so dashboard & Kick OAuth render properly
-                                settings.userAgentString = if (isStreamElements) {
+                                settings.userAgentString = if (isStreamlabs) {
                                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                                 } else {
                                     genuineAndroidUserAgent
@@ -646,8 +637,8 @@ fun AccountLoginDialog(
                                     AccountType.YT_BOT -> "persist_youtube_bot"
                                     AccountType.KICK_BROADCASTER -> "persist_kick"
                                     AccountType.KICK_BOT -> "persist_kick_bot"
-                                    AccountType.SE_YOUTUBE -> "persist_se_youtube"
-                                    AccountType.SE_KICK -> "persist_se_kick"
+                                    AccountType.SL_YOUTUBE -> "persist_sl_youtube"
+                                    AccountType.SL_KICK -> "persist_sl_kick"
                                 }
 
                                 val cookieManager: CookieManager = if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) {
@@ -676,7 +667,7 @@ fun AccountLoginDialog(
                                         },
                                         "KickAuthBridge"
                                     )
-                                } else if (isStreamElements) {
+                                } else if (isStreamlabs) {
                                     addJavascriptInterface(
                                         object {
                                             @android.webkit.JavascriptInterface
@@ -685,11 +676,11 @@ fun AccountLoginDialog(
                                                 val e = email ?: ""
                                                 val t = token ?: ""
                                                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                                    handleStreamElementsSuccess(u, e, t)
+                                                    handleStreamlabsSuccess(u, e, t)
                                                 }
                                             }
                                         },
-                                        "SEAuthBridge"
+                                        "SLAuthBridge"
                                     )
                                 }
 
@@ -717,7 +708,7 @@ fun AccountLoginDialog(
                                         val isYouTubeLoggedIn = (targetUrl.contains("studio.youtube.com") ||
                                                 (targetUrl.contains("youtube.com") && !targetUrl.contains("accounts.google.com") && !targetUrl.contains("signin") && !targetUrl.contains("ServiceLogin")))
 
-                                        if (!isKick && !isStreamElements && isYouTubeLoggedIn && !targetUrl.contains("channel_switcher")) {
+                                        if (!isKick && !isStreamlabs && isYouTubeLoggedIn && !targetUrl.contains("channel_switcher")) {
                                             isVerifying = true
                                             view?.evaluateJavascript(
                                                 """
@@ -803,8 +794,8 @@ fun AccountLoginDialog(
                                             checkKickAuth(this@apply, cookieManager)
                                         }
 
-                                        // 3. StreamElements Verification & id.kick.com CSS height fix
-                                        if (isStreamElements) {
+                                        // 3. Streamlabs Verification & id.kick.com CSS height fix
+                                        if (isStreamlabs) {
                                             if (targetUrl.contains("id.kick.com")) {
                                                 view?.evaluateJavascript(
                                                     """
@@ -820,8 +811,8 @@ fun AccountLoginDialog(
                                                     null
                                                 )
                                             }
-                                            if (targetUrl.contains("streamelements.com") && !targetUrl.contains("/login")) {
-                                                checkStreamElementsAuth(this@apply)
+                                            if (targetUrl.contains("streamlabs.com") && !targetUrl.contains("/login") && !targetUrl.contains("/oauth")) {
+                                                checkStreamlabsAuth(this@apply)
                                             }
                                         }
                                     }
@@ -898,14 +889,14 @@ fun AccountLoginDialog(
         )
     }
 
-    // Manual StreamElements JWT Token Entry Fallback Dialog
-    if (showManualSeEntry) {
-        val label = if (accountType == AccountType.SE_KICK) "Kick" else "YouTube"
+    // Manual Streamlabs Socket Token Entry Fallback Dialog
+    if (showManualSlEntry) {
+        val label = if (accountType == AccountType.SL_KICK) "Kick" else "YouTube"
         AlertDialog(
-            onDismissRequest = { showManualSeEntry = false },
+            onDismissRequest = { showManualSlEntry = false },
             title = {
                 Text(
-                    "🔑 Paste StreamElements JWT ($label)",
+                    "🔑 Paste Streamlabs Socket Token ($label)",
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
                     color = TextMain
@@ -914,15 +905,15 @@ fun AccountLoginDialog(
             text = {
                 Column {
                     Text(
-                        "If the StreamElements dashboard is blank in WebView, open streamelements.com/dashboard/account/channels in Chrome, enable 'Show Secrets', copy your JWT Token, and paste it here:",
+                        "Optional: From streamlabs.com/dashboard#/settings/api-settings -> API Tokens -> Your Socket API Token:",
                         fontSize = 12.sp,
                         color = Color.LightGray
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedTextField(
-                        value = manualSeJwt,
-                        onValueChange = { manualSeJwt = it },
-                        label = { Text("StreamElements JWT Token (eyJ...)") },
+                        value = manualSlToken,
+                        onValueChange = { manualSlToken = it },
+                        label = { Text("Streamlabs Socket API Token") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -931,10 +922,10 @@ fun AccountLoginDialog(
             confirmButton = {
                 Button(
                     onClick = {
-                        val cleanJwt = manualSeJwt.trim()
-                        if (cleanJwt.isNotBlank()) {
-                            showManualSeEntry = false
-                            handleStreamElementsSuccess("StreamElements ($label)", "", cleanJwt)
+                        val cleanTok = manualSlToken.trim()
+                        if (cleanTok.isNotBlank()) {
+                            showManualSlEntry = false
+                            handleStreamlabsSuccess("Streamlabs ($label)", "", cleanTok)
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = Color.Black)
@@ -943,7 +934,7 @@ fun AccountLoginDialog(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showManualSeEntry = false }) {
+                TextButton(onClick = { showManualSlEntry = false }) {
                     Text("Cancel", color = Color.Gray)
                 }
             },

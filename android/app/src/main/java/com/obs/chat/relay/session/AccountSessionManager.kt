@@ -24,8 +24,8 @@ enum class AccountType {
     YT_BOT,
     KICK_BROADCASTER,
     KICK_BOT,
-    SE_YOUTUBE,
-    SE_KICK
+    SL_YOUTUBE,
+    SL_KICK
 }
 
 class AccountSessionManager(
@@ -87,25 +87,25 @@ class AccountSessionManager(
     private val _kickBotEmail = MutableStateFlow(prefs.getString("kick_bot_email", "") ?: "")
     val kickBotEmail: StateFlow<String> = _kickBotEmail.asStateFlow()
 
-    // StreamElements (YouTube)
-    private val _seYtLoggedIn = MutableStateFlow(prefs.getBoolean("se_yt_logged_in", false))
-    val seYtLoggedIn: StateFlow<Boolean> = _seYtLoggedIn.asStateFlow()
+    // Streamlabs (YouTube)
+    private val _slYtLoggedIn = MutableStateFlow(prefs.getBoolean("sl_yt_logged_in", false))
+    val slYtLoggedIn: StateFlow<Boolean> = _slYtLoggedIn.asStateFlow()
 
-    private val _seYtName = MutableStateFlow(prefs.getString("se_yt_name", "") ?: "")
-    val seYtName: StateFlow<String> = _seYtName.asStateFlow()
+    private val _slYtName = MutableStateFlow(prefs.getString("sl_yt_name", "") ?: "")
+    val slYtName: StateFlow<String> = _slYtName.asStateFlow()
 
-    private val _seYtEmail = MutableStateFlow(prefs.getString("se_yt_email", "") ?: "")
-    val seYtEmail: StateFlow<String> = _seYtEmail.asStateFlow()
+    private val _slYtEmail = MutableStateFlow(prefs.getString("sl_yt_email", "") ?: "")
+    val slYtEmail: StateFlow<String> = _slYtEmail.asStateFlow()
 
-    // StreamElements (Kick)
-    private val _seKickLoggedIn = MutableStateFlow(prefs.getBoolean("se_kick_logged_in", false))
-    val seKickLoggedIn: StateFlow<Boolean> = _seKickLoggedIn.asStateFlow()
+    // Streamlabs (Kick)
+    private val _slKickLoggedIn = MutableStateFlow(prefs.getBoolean("sl_kick_logged_in", false))
+    val slKickLoggedIn: StateFlow<Boolean> = _slKickLoggedIn.asStateFlow()
 
-    private val _seKickName = MutableStateFlow(prefs.getString("se_kick_name", "") ?: "")
-    val seKickName: StateFlow<String> = _seKickName.asStateFlow()
+    private val _slKickName = MutableStateFlow(prefs.getString("sl_kick_name", "") ?: "")
+    val slKickName: StateFlow<String> = _slKickName.asStateFlow()
 
-    private val _seKickEmail = MutableStateFlow(prefs.getString("se_kick_email", "") ?: "")
-    val seKickEmail: StateFlow<String> = _seKickEmail.asStateFlow()
+    private val _slKickEmail = MutableStateFlow(prefs.getString("sl_kick_email", "") ?: "")
+    val slKickEmail: StateFlow<String> = _slKickEmail.asStateFlow()
 
     // Mode preferences: "bot_account" or "broadcaster"
     var ytPostingMode: String
@@ -138,10 +138,10 @@ class AccountSessionManager(
         kickPostingMode = mode
     }
 
-    fun getSeToken(type: AccountType): String {
+    fun getSlToken(type: AccountType): String {
         return when (type) {
-            AccountType.SE_YOUTUBE -> prefs.getString("se_yt_token", "") ?: ""
-            AccountType.SE_KICK -> prefs.getString("se_kick_token", "") ?: ""
+            AccountType.SL_YOUTUBE -> prefs.getString("sl_yt_token", "") ?: ""
+            AccountType.SL_KICK -> prefs.getString("sl_kick_token", "") ?: ""
             else -> ""
         }
     }
@@ -196,29 +196,29 @@ class AccountSessionManager(
                 if (email.isNotBlank()) _kickBotEmail.value = email
                 onLog("[Account] Kick Dedicated Bot logged in as: $username", "success")
             }
-            AccountType.SE_YOUTUBE -> {
+            AccountType.SL_YOUTUBE -> {
                 prefs.edit()
-                    .putBoolean("se_yt_logged_in", true)
-                    .putString("se_yt_name", username)
-                    .putString("se_yt_email", email)
-                    .putString("se_yt_token", token)
+                    .putBoolean("sl_yt_logged_in", true)
+                    .putString("sl_yt_name", username)
+                    .putString("sl_yt_email", email)
+                    .putString("sl_yt_token", token)
                     .apply()
-                _seYtLoggedIn.value = true
-                _seYtName.value = username
-                if (email.isNotBlank()) _seYtEmail.value = email
-                onLog("[Account] StreamElements (YouTube) logged in as: $username", "success")
+                _slYtLoggedIn.value = true
+                _slYtName.value = username
+                if (email.isNotBlank()) _slYtEmail.value = email
+                onLog("[Account] Streamlabs (YouTube) logged in as: $username", "success")
             }
-            AccountType.SE_KICK -> {
+            AccountType.SL_KICK -> {
                 prefs.edit()
-                    .putBoolean("se_kick_logged_in", true)
-                    .putString("se_kick_name", username)
-                    .putString("se_kick_email", email)
-                    .putString("se_kick_token", token)
+                    .putBoolean("sl_kick_logged_in", true)
+                    .putString("sl_kick_name", username)
+                    .putString("sl_kick_email", email)
+                    .putString("sl_kick_token", token)
                     .apply()
-                _seKickLoggedIn.value = true
-                _seKickName.value = username
-                if (email.isNotBlank()) _seKickEmail.value = email
-                onLog("[Account] StreamElements (Kick) logged in as: $username", "success")
+                _slKickLoggedIn.value = true
+                _slKickName.value = username
+                if (email.isNotBlank()) _slKickEmail.value = email
+                onLog("[Account] Streamlabs (Kick) logged in as: $username", "success")
             }
         }
     }
@@ -229,8 +229,8 @@ class AccountSessionManager(
             AccountType.YT_BOT -> "persist_youtube_bot"
             AccountType.KICK_BROADCASTER -> "persist_kick"
             AccountType.KICK_BOT -> "persist_kick_bot"
-            AccountType.SE_YOUTUBE -> "persist_se_youtube"
-            AccountType.SE_KICK -> "persist_se_kick"
+            AccountType.SL_YOUTUBE -> "persist_sl_youtube"
+            AccountType.SL_KICK -> "persist_sl_kick"
         }
         if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) {
             try {
@@ -272,19 +272,19 @@ class AccountSessionManager(
                 _kickBotEmail.value = ""
                 onLog("[Account] Kick Bot logged out", "info")
             }
-            AccountType.SE_YOUTUBE -> {
-                prefs.edit().remove("se_yt_logged_in").remove("se_yt_name").remove("se_yt_email").remove("se_yt_token").apply()
-                _seYtLoggedIn.value = false
-                _seYtName.value = ""
-                _seYtEmail.value = ""
-                onLog("[Account] StreamElements (YouTube) logged out", "info")
+            AccountType.SL_YOUTUBE -> {
+                prefs.edit().remove("sl_yt_logged_in").remove("sl_yt_name").remove("sl_yt_email").remove("sl_yt_token").apply()
+                _slYtLoggedIn.value = false
+                _slYtName.value = ""
+                _slYtEmail.value = ""
+                onLog("[Account] Streamlabs (YouTube) logged out", "info")
             }
-            AccountType.SE_KICK -> {
-                prefs.edit().remove("se_kick_logged_in").remove("se_kick_name").remove("se_kick_email").remove("se_kick_token").apply()
-                _seKickLoggedIn.value = false
-                _seKickName.value = ""
-                _seKickEmail.value = ""
-                onLog("[Account] StreamElements (Kick) logged out", "info")
+            AccountType.SL_KICK -> {
+                prefs.edit().remove("sl_kick_logged_in").remove("sl_kick_name").remove("sl_kick_email").remove("sl_kick_token").apply()
+                _slKickLoggedIn.value = false
+                _slKickName.value = ""
+                _slKickEmail.value = ""
+                onLog("[Account] Streamlabs (Kick) logged out", "info")
             }
         }
     }

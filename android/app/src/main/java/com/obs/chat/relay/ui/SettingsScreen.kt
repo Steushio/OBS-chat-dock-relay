@@ -63,13 +63,13 @@ fun SettingsScreen() {
     val kickBotName by sessionManager.kickBotName.collectAsState()
     val kickBotEmail by sessionManager.kickBotEmail.collectAsState()
 
-    val seYtLoggedIn by sessionManager.seYtLoggedIn.collectAsState()
-    val seYtName by sessionManager.seYtName.collectAsState()
-    val seYtEmail by sessionManager.seYtEmail.collectAsState()
+    val slYtLoggedIn by sessionManager.slYtLoggedIn.collectAsState()
+    val slYtName by sessionManager.slYtName.collectAsState()
+    val slYtEmail by sessionManager.slYtEmail.collectAsState()
 
-    val seKickLoggedIn by sessionManager.seKickLoggedIn.collectAsState()
-    val seKickName by sessionManager.seKickName.collectAsState()
-    val seKickEmail by sessionManager.seKickEmail.collectAsState()
+    val slKickLoggedIn by sessionManager.slKickLoggedIn.collectAsState()
+    val slKickName by sessionManager.slKickName.collectAsState()
+    val slKickEmail by sessionManager.slKickEmail.collectAsState()
 
     val ytPostingMode by sessionManager.ytPostingModeFlow.collectAsState()
     val kickPostingMode by sessionManager.kickPostingModeFlow.collectAsState()
@@ -476,50 +476,50 @@ fun SettingsScreen() {
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // 5. StreamElements (YouTube Login)
+                    // 5. Streamlabs (YouTube Login)
                     AccountDetailCard(
-                        title = "StreamElements (YouTube)",
-                        roleTag = "SE • YouTube",
-                        isLoggedIn = seYtLoggedIn,
-                        channelName = seYtName,
-                        email = seYtEmail,
+                        title = "Streamlabs (YouTube)",
+                        roleTag = "SL • YouTube",
+                        isLoggedIn = slYtLoggedIn,
+                        channelName = slYtName,
+                        email = slYtEmail,
                         color = AccentBlue,
                         supportsChannelSwitch = false,
                         onConnect = {
                             isChannelSwitcherMode = false
                             isAccountSwitcherMode = false
-                            activeLoginType = AccountType.SE_YOUTUBE
+                            activeLoginType = AccountType.SL_YOUTUBE
                         },
                         onSwitchAccount = {
                             isChannelSwitcherMode = false
                             isAccountSwitcherMode = true
-                            activeLoginType = AccountType.SE_YOUTUBE
+                            activeLoginType = AccountType.SL_YOUTUBE
                         },
-                        onDisconnect = { sessionManager.logout(AccountType.SE_YOUTUBE) }
+                        onDisconnect = { sessionManager.logout(AccountType.SL_YOUTUBE) }
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // 6. StreamElements (Kick Login)
+                    // 6. Streamlabs (Kick Login)
                     AccountDetailCard(
-                        title = "StreamElements (Kick)",
-                        roleTag = "SE • Kick",
-                        isLoggedIn = seKickLoggedIn,
-                        channelName = seKickName,
-                        email = seKickEmail,
+                        title = "Streamlabs (Kick)",
+                        roleTag = "SL • Kick",
+                        isLoggedIn = slKickLoggedIn,
+                        channelName = slKickName,
+                        email = slKickEmail,
                         color = KickGreen,
                         supportsChannelSwitch = false,
                         onConnect = {
                             isChannelSwitcherMode = false
                             isAccountSwitcherMode = false
-                            activeLoginType = AccountType.SE_KICK
+                            activeLoginType = AccountType.SL_KICK
                         },
                         onSwitchAccount = {
                             isChannelSwitcherMode = false
                             isAccountSwitcherMode = true
-                            activeLoginType = AccountType.SE_KICK
+                            activeLoginType = AccountType.SL_KICK
                         },
-                        onDisconnect = { sessionManager.logout(AccountType.SE_KICK) }
+                        onDisconnect = { sessionManager.logout(AccountType.SL_KICK) }
                     )
 
                     Spacer(modifier = Modifier.height(14.dp))

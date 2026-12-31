@@ -65,8 +65,9 @@ class RelayController(private val context: Context) {
         onLog = { msg, type -> logSystem(msg, type) }
     )
 
-    // StreamElements Recent Events Monitor (Followers, Subscribers, Tips, Super Chats)
-    val streamElementsMonitor = com.obs.chat.relay.capture.StreamElementsMonitor(
+    // Streamlabs Recent Events Monitor (Followers, Subscribers, Memberships, Tips, Super Chats)
+    val streamlabsMonitor = com.obs.chat.relay.capture.StreamlabsMonitor(
+        context = context,
         sessionManager = sessionManager,
         onAlertEvent = { alert ->
             handleIncomingChatEvent(alert)
@@ -401,9 +402,9 @@ class RelayController(private val context: Context) {
             remoteTransmitter.start()
         }
 
-        // 6. Start AI Bot Timers & StreamElements Monitor
+        // 6. Start AI Bot Timers & Streamlabs Monitor
         ollamaBot.startTimers()
-        streamElementsMonitor.start()
+        streamlabsMonitor.start()
 
         _isServerRunning.value = true
         logSystem("Relay Service active! Connect OBS to http://${_localIp.value}:$httpPort/chatdock.html", "success")
@@ -424,7 +425,7 @@ class RelayController(private val context: Context) {
         kickCapture?.stop()
         kickCapture = null
 
-        streamElementsMonitor.stop()
+        streamlabsMonitor.stop()
 
         remoteTransmitter.stop()
 
