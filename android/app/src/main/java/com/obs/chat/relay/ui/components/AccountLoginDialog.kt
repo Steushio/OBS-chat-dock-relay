@@ -799,9 +799,26 @@ fun AccountLoginDialog(
                                             checkKickAuth(this@apply, cookieManager)
                                         }
 
-                                        // 3. StreamElements Verification
-                                        if (isStreamElements && targetUrl.contains("streamelements.com") && !targetUrl.contains("/login")) {
-                                            checkStreamElementsAuth(this@apply)
+                                        // 3. StreamElements Verification & id.kick.com CSS height fix
+                                        if (isStreamElements) {
+                                            if (targetUrl.contains("id.kick.com")) {
+                                                view?.evaluateJavascript(
+                                                    """
+                                                    (function(){
+                                                        try {
+                                                            var s = document.getElementById('obs-kick-fix') || document.createElement('style');
+                                                            s.id = 'obs-kick-fix';
+                                                            s.textContent = 'html, body { min-height: 100vh !important; height: auto !important; overflow: auto !important; } .h-xvh { min-height: 100vh !important; height: auto !important; }';
+                                                            (document.head || document.documentElement).appendChild(s);
+                                                        } catch(e) {}
+                                                    })();
+                                                    """.trimIndent(),
+                                                    null
+                                                )
+                                            }
+                                            if (targetUrl.contains("streamelements.com") && !targetUrl.contains("/login")) {
+                                                checkStreamElementsAuth(this@apply)
+                                            }
                                         }
                                     }
                                 }
