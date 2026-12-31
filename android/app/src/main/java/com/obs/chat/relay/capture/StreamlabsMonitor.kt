@@ -152,6 +152,33 @@ class StreamlabsMonitor(
                             }
                         } catch(e) {}
                     }
+
+                    // DOM fallback: scrape recent events rendered on streamlabs.com/dashboard#/recentevents
+                    const domNodes = Array.from(document.querySelectorAll(
+                        '.recent-events__item, .event-list-item, [class*="recent-event"], .activity-item, .s-recent-events-item'
+                    ));
+                    if (domNodes.length > 0) {
+                        const domItems = domNodes.slice(0, 20).map((el, idx) => {
+                            const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+                            const nameEl = el.querySelector('.name, .username, strong, b, [class*="name"]');
+                            const name = nameEl ? nameEl.innerText.trim() : (txt.split(' ')[0] || 'Someone');
+                            const lower = txt.toLowerCase();
+                            let type = 'alert';
+                            if (lower.includes('follow')) type = 'follow';
+                            else if (lower.includes('member') || lower.includes('join') || lower.includes('sponsor')) type = 'membership';
+                            else if (lower.includes('sub')) type = 'subscription';
+                            else if (lower.includes('tip') || lower.includes('donat') || lower.includes('superchat') || lower.includes('super chat')) type = 'superchat';
+                            else if (lower.includes('raid') || lower.includes('host')) type = 'raid';
+                            return {
+                                id: 'dom_' + btoa(unescape(encodeURIComponent(txt))).slice(0, 24),
+                                type: type,
+                                platform: '$defaultPlatform',
+                                display_name: name,
+                                message: txt
+                            };
+                        });
+                        window.SLRecentEventsBridge.onEventsJson(JSON.stringify({ source: 'dom', platform: '$defaultPlatform', items: domItems }));
+                    }
                 } catch(e) {}
             })();
         """.trimIndent()
