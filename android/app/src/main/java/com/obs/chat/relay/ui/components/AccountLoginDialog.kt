@@ -608,6 +608,10 @@ fun AccountLoginDialog(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
                             WebView(ctx).apply {
+                                layoutParams = android.view.ViewGroup.LayoutParams(
+                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                                )
                                 webViewInstance = this
 
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
@@ -808,7 +812,7 @@ fun AccountLoginDialog(
                                                         try {
                                                             var s = document.getElementById('obs-kick-fix') || document.createElement('style');
                                                             s.id = 'obs-kick-fix';
-                                                            s.textContent = 'html, body { min-height: 100vh !important; height: auto !important; overflow: auto !important; } .h-xvh { min-height: 100vh !important; height: auto !important; }';
+                                                            s.textContent = 'html, body { height: auto !important; min-height: 100vh !important; overflow: auto !important; } [class*="h-xvh"] { height: auto !important; min-height: 100vh !important; max-height: none !important; } [class*="max-h-xvh"] { max-height: none !important; } .overflow-hidden { overflow: visible !important; }';
                                                             (document.head || document.documentElement).appendChild(s);
                                                         } catch(e) {}
                                                     })();
