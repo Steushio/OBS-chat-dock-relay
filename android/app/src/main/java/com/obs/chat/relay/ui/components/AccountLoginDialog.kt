@@ -618,9 +618,9 @@ fun AccountLoginDialog(
                                 settings.javaScriptCanOpenWindowsAutomatically = true
 
                                 // Genuine Chrome User-Agent matching the device's real Linux/Android platform
-                                // Prevents Google reCAPTCHA Enterprise & Cloudflare from flagging the session as a bot spoof
-                                // Use Desktop Chrome UA for StreamElements so dashboard & Kick OAuth render properly
-                                settings.userAgentString = if (isStreamlabs) {
+                                // Crucial for Google OAuth (accounts.google.com) so it doesn't show "This browser or app may not be secure"
+                                // Use Desktop Chrome UA only for Streamlabs Kick (id.kick.com)
+                                settings.userAgentString = if (accountType == AccountType.SL_KICK) {
                                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                                 } else {
                                     genuineAndroidUserAgent
