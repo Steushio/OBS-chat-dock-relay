@@ -88,15 +88,16 @@ class StreamlabsMonitor(
                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                 layout(0, 0, 1280, 800)
 
-                if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                    ProfileStore.getInstance().getOrCreateProfile(profileName)
+                val cm = if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                    val profile = ProfileStore.getInstance().getOrCreateProfile(profileName)
                     WebViewCompat.setProfile(this, profileName)
+                    profile.cookieManager
+                } else {
+                    CookieManager.getInstance()
                 }
 
-                CookieManager.getInstance().apply {
-                    setAcceptCookie(true)
-                    setAcceptThirdPartyCookies(this@apply, true)
-                }
+                cm.setAcceptCookie(true)
+                cm.setAcceptThirdPartyCookies(this, true)
 
                 addJavascriptInterface(
                     object {
