@@ -755,11 +755,15 @@ class ValoTrakService {
                 add("messages", messages)
                 addProperty("max_tokens", 420)
                 addProperty("temperature", 0.4)
+                add("chat_template_kwargs", JsonObject().apply {
+                    addProperty("enable_thinking", false)
+                })
             }
 
             val req = Request.Builder()
                 .url("https://integrate.api.nvidia.com/v1/chat/completions")
                 .header("Authorization", "Bearer $apiKey")
+                .header("Accept", "application/json")
                 .header("Content-Type", "application/json")
                 .post(payload.toString().toRequestBody("application/json".toMediaType()))
                 .build()
@@ -770,12 +774,16 @@ class ValoTrakService {
                     return@withContext Result.failure(Exception("NVIDIA AI HTTP ${resp.code}"))
                 }
                 val root = JsonParser.parseString(body).asJsonObject
-                var content = root.getAsJsonArray("choices")
+                val msg = root.getAsJsonArray("choices")
                     ?.firstOrNull()?.asJsonObject
                     ?.getAsJsonObject("message")
-                    ?.get("content")?.asString
-                    .orEmpty()
-                    .trim()
+                val contentElem = msg?.get("content")
+                val reasoningElem = msg?.get("reasoning_content")
+                var content = when {
+                    contentElem != null && !contentElem.isJsonNull -> contentElem.asString.trim()
+                    reasoningElem != null && !reasoningElem.isJsonNull -> reasoningElem.asString.trim()
+                    else -> ""
+                }
                 content = content.replace(Regex("<think>[\\s\\S]*?</think>"), "").trim()
                 if (content.isBlank()) {
                     Result.failure(Exception("NVIDIA AI returned an empty response."))
