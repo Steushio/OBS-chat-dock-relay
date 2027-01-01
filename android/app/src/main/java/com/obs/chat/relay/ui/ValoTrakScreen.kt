@@ -21,6 +21,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.obs.chat.relay.OBSChatRelayApp
+import com.obs.chat.relay.ui.components.PrivacyEyeIconButton
+import com.obs.chat.relay.ui.components.privacyVisualTransformation
 import com.obs.chat.relay.ui.theme.*
 import com.obs.chat.relay.valorant.*
 import kotlinx.coroutines.launch
@@ -136,6 +138,7 @@ fun ValoTrakScreen() {
 
                     Spacer(modifier = Modifier.height(8.dp))
 
+                    var showApiKey by remember { mutableStateOf(false) }
                     OutlinedTextField(
                         value = apiKeyInput,
                         onValueChange = {
@@ -146,6 +149,10 @@ fun ValoTrakScreen() {
                         placeholder = { Text("HDEV-...", fontSize = 11.sp) },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
+                        visualTransformation = privacyVisualTransformation(showApiKey),
+                        trailingIcon = {
+                            PrivacyEyeIconButton(revealed = showApiKey, onToggle = { showApiKey = !showApiKey })
+                        },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = AccentPurple,
                             unfocusedBorderColor = BorderDark

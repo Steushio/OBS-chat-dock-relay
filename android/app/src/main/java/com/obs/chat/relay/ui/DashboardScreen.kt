@@ -28,6 +28,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.obs.chat.relay.OBSChatRelayApp
+import com.obs.chat.relay.ui.components.PrivacyEyeIconButton
+import com.obs.chat.relay.ui.components.PrivacyShowHidePill
+import com.obs.chat.relay.ui.components.maskSensitive
 import com.obs.chat.relay.model.ChatMessage
 import com.obs.chat.relay.service.FloatingDockService
 import com.obs.chat.relay.service.RelayForegroundService
@@ -224,21 +227,30 @@ fun DashboardScreen() {
 
                     // IP Address
                     val isWifi = com.obs.chat.relay.util.NetworkUtils.isWifi(context)
+                    var showIp by remember { mutableStateOf(false) }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 if (isWifi) "Local Wi-Fi IP Address" else "Mobile Data IP (Cellular)",
                                 fontSize = 12.sp,
                                 color = TextMuted
                             )
-                            Text(localIp, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
+                            Text(
+                                maskSensitive(localIp, showIp, 16),
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextMain
+                            )
                         }
-                        IconButton(onClick = { controller.refreshIp() }) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Refresh IP", tint = AccentBlue)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            PrivacyShowHidePill(revealed = showIp, onToggle = { showIp = !showIp })
+                            IconButton(onClick = { controller.refreshIp() }) {
+                                Icon(Icons.Default.Refresh, contentDescription = "Refresh IP", tint = AccentBlue)
+                            }
                         }
                     }
 
@@ -1130,6 +1142,7 @@ fun DashboardScreen() {
 
 @Composable
 fun DockUrlRow(title: String, url: String, onCopy: () -> Unit) {
+    var revealed by remember { mutableStateOf(false) }
     Surface(
         color = BgDark,
         shape = RoundedCornerShape(8.dp),
@@ -1144,10 +1157,13 @@ fun DockUrlRow(title: String, url: String, onCopy: () -> Unit) {
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
-                Text(url, fontSize = 11.sp, color = AccentBlue, maxLines = 1)
+                Text(maskSensitive(url, revealed, 28), fontSize = 11.sp, color = AccentBlue, maxLines = 1)
             }
-            IconButton(onClick = onCopy, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = TextMuted, modifier = Modifier.size(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PrivacyEyeIconButton(revealed = revealed, onToggle = { revealed = !revealed })
+                IconButton(onClick = onCopy, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = TextMuted, modifier = Modifier.size(16.dp))
+                }
             }
         }
     }

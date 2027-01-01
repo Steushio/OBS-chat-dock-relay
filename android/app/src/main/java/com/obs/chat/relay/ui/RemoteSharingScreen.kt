@@ -20,6 +20,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.obs.chat.relay.OBSChatRelayApp
+import com.obs.chat.relay.ui.components.PrivacyEyeIconButton
+import com.obs.chat.relay.ui.components.PrivacyShowHidePill
+import com.obs.chat.relay.ui.components.maskSensitive
+import com.obs.chat.relay.ui.components.privacyVisualTransformation
 import com.obs.chat.relay.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -113,7 +117,8 @@ fun RemoteSharingScreen() {
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Room Code with integrated trailing Randomize button
+                    // Room Code with integrated trailing Randomize + Show/Hide button
+                    var showRoomCode by remember { mutableStateOf(false) }
                     OutlinedTextField(
                         value = roomCode,
                         onValueChange = {
@@ -124,21 +129,25 @@ fun RemoteSharingScreen() {
                         placeholder = { Text("e.g. live_892104 or my_channel", fontSize = 12.sp) },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
+                        visualTransformation = privacyVisualTransformation(showRoomCode),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = KickGreen,
                             unfocusedBorderColor = BorderDark
                         ),
                         trailingIcon = {
-                            TextButton(
-                                onClick = {
-                                    val newCode = "live_" + (100000..999999).random()
-                                    roomCode = newCode
-                                    prefs.cloudRoomCode = newCode
-                                    Toast.makeText(context, "Generated new Room: $newCode", Toast.LENGTH_SHORT).show()
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp)
-                            ) {
-                                Text("🎲 New", color = KickGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                PrivacyEyeIconButton(revealed = showRoomCode, onToggle = { showRoomCode = !showRoomCode })
+                                TextButton(
+                                    onClick = {
+                                        val newCode = "live_" + (100000..999999).random()
+                                        roomCode = newCode
+                                        prefs.cloudRoomCode = newCode
+                                        Toast.makeText(context, "Generated new Room", Toast.LENGTH_SHORT).show()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp)
+                                ) {
+                                    Text("🎲 New", color = KickGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
                             }
                         }
                     )
@@ -146,6 +155,7 @@ fun RemoteSharingScreen() {
                     Spacer(modifier = Modifier.height(10.dp))
 
                     // OBS Dock URL Surface
+                    var showDockUrl by remember { mutableStateOf(false) }
                     Surface(
                         color = BgDark,
                         shape = RoundedCornerShape(8.dp),
@@ -154,15 +164,22 @@ fun RemoteSharingScreen() {
                             .border(1.dp, BorderDark, RoundedCornerShape(8.dp))
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
-                            Text(
-                                "Your OBS Custom Browser Dock URL:",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextMuted
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Your OBS Custom Browser Dock URL:",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TextMuted
+                                )
+                                PrivacyShowHidePill(revealed = showDockUrl, onToggle = { showDockUrl = !showDockUrl })
+                            }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = obsDockUrl,
+                                text = maskSensitive(obsDockUrl, showDockUrl, 34),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = KickGreen
@@ -309,7 +326,8 @@ fun RemoteSharingScreen() {
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Host Field with Paste Trailing Icon
+                        // Host Field with Show/Hide + Paste Trailing Icon
+                        var showTargetHost by remember { mutableStateOf(false) }
                         OutlinedTextField(
                             value = targetHost,
                             onValueChange = {
@@ -320,31 +338,35 @@ fun RemoteSharingScreen() {
                             placeholder = { Text("e.g. 192.168.1.10:3000", fontSize = 12.sp) },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
+                            visualTransformation = privacyVisualTransformation(showTargetHost),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = AccentBlue,
                                 unfocusedBorderColor = BorderDark
                             ),
                             trailingIcon = {
-                                TextButton(
-                                    onClick = {
-                                        try {
-                                            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                            val clip = clipboard?.primaryClip?.getItemAt(0)?.text?.toString()?.trim()
-                                            if (!clip.isNullOrBlank()) {
-                                                targetHost = clip
-                                                prefs.remoteTargetHost = clip
-                                                prefs.remoteForwardingEnabled = true
-                                                remoteEnabled = true
-                                                transmitter.start()
-                                                Toast.makeText(context, "Pasted: $clip", Toast.LENGTH_SHORT).show()
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    PrivacyEyeIconButton(revealed = showTargetHost, onToggle = { showTargetHost = !showTargetHost })
+                                    TextButton(
+                                        onClick = {
+                                            try {
+                                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                                val clip = clipboard?.primaryClip?.getItemAt(0)?.text?.toString()?.trim()
+                                                if (!clip.isNullOrBlank()) {
+                                                    targetHost = clip
+                                                    prefs.remoteTargetHost = clip
+                                                    prefs.remoteForwardingEnabled = true
+                                                    remoteEnabled = true
+                                                    transmitter.start()
+                                                    Toast.makeText(context, "Pasted host URL", Toast.LENGTH_SHORT).show()
+                                                }
+                                            } catch (e: Exception) {
+                                                Toast.makeText(context, "Clipboard error: ${e.message}", Toast.LENGTH_SHORT).show()
                                             }
-                                        } catch (e: Exception) {
-                                            Toast.makeText(context, "Clipboard error: ${e.message}", Toast.LENGTH_SHORT).show()
-                                        }
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp)
-                                ) {
-                                    Text("📋 Paste", fontSize = 11.sp, color = AccentBlue)
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp)
+                                    ) {
+                                        Text("📋 Paste", fontSize = 11.sp, color = AccentBlue)
+                                    }
                                 }
                             }
                         )

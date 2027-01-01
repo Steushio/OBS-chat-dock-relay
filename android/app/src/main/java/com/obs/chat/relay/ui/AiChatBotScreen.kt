@@ -24,6 +24,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.obs.chat.relay.OBSChatRelayApp
+import com.obs.chat.relay.ui.components.PrivacyEyeIconButton
+import com.obs.chat.relay.ui.components.privacyVisualTransformation
 import com.obs.chat.relay.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -231,6 +233,7 @@ fun AiChatBotScreen() {
                         )
                         Spacer(modifier = Modifier.height(8.dp))
 
+                        var showNvidiaKey by remember { mutableStateOf(false) }
                         OutlinedTextField(
                             value = nvidiaKey,
                             onValueChange = {
@@ -241,6 +244,10 @@ fun AiChatBotScreen() {
                             placeholder = { Text("Paste your NVIDIA key here") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
+                            visualTransformation = privacyVisualTransformation(showNvidiaKey),
+                            trailingIcon = {
+                                PrivacyEyeIconButton(revealed = showNvidiaKey, onToggle = { showNvidiaKey = !showNvidiaKey })
+                            },
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = KickGreen,
                                 unfocusedBorderColor = BorderDark
@@ -285,6 +292,7 @@ fun AiChatBotScreen() {
                         )
                         Spacer(modifier = Modifier.height(8.dp))
 
+                        var showOpencodeKey by remember { mutableStateOf(false) }
                         OutlinedTextField(
                             value = opencodeZenKey,
                             onValueChange = {
@@ -295,6 +303,10 @@ fun AiChatBotScreen() {
                             placeholder = { Text("Paste your OpenCode Zen key") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
+                            visualTransformation = privacyVisualTransformation(showOpencodeKey),
+                            trailingIcon = {
+                                PrivacyEyeIconButton(revealed = showOpencodeKey, onToggle = { showOpencodeKey = !showOpencodeKey })
+                            },
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = AccentPurple,
                                 unfocusedBorderColor = BorderDark
@@ -402,6 +414,7 @@ fun AiChatBotScreen() {
                         )
                         Spacer(modifier = Modifier.height(8.dp))
 
+                        var showGeminiKey by remember { mutableStateOf(false) }
                         OutlinedTextField(
                             value = geminiKey,
                             onValueChange = {
@@ -412,6 +425,10 @@ fun AiChatBotScreen() {
                             placeholder = { Text("Paste your Google Gemini API key") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
+                            visualTransformation = privacyVisualTransformation(showGeminiKey),
+                            trailingIcon = {
+                                PrivacyEyeIconButton(revealed = showGeminiKey, onToggle = { showGeminiKey = !showGeminiKey })
+                            },
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = AccentBlue,
                                 unfocusedBorderColor = BorderDark
@@ -447,6 +464,7 @@ fun AiChatBotScreen() {
                         )
                         Spacer(modifier = Modifier.height(8.dp))
 
+                        var showOpenaiKey by remember { mutableStateOf(false) }
                         OutlinedTextField(
                             value = openaiKey,
                             onValueChange = {
@@ -456,6 +474,10 @@ fun AiChatBotScreen() {
                             label = { Text("OpenAI API Key (sk-...)") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
+                            visualTransformation = privacyVisualTransformation(showOpenaiKey),
+                            trailingIcon = {
+                                PrivacyEyeIconButton(revealed = showOpenaiKey, onToggle = { showOpenaiKey = !showOpenaiKey })
+                            },
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = KickGreen,
                                 unfocusedBorderColor = BorderDark
@@ -499,6 +521,7 @@ fun AiChatBotScreen() {
                         )
                         Spacer(modifier = Modifier.height(8.dp))
 
+                        var showOllamaUrl by remember { mutableStateOf(false) }
                         OutlinedTextField(
                             value = ollamaUrl,
                             onValueChange = {
@@ -508,6 +531,10 @@ fun AiChatBotScreen() {
                             label = { Text("Ollama Server URL (Default: http://127.0.0.1:11434)") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
+                            visualTransformation = privacyVisualTransformation(showOllamaUrl),
+                            trailingIcon = {
+                                PrivacyEyeIconButton(revealed = showOllamaUrl, onToggle = { showOllamaUrl = !showOllamaUrl })
+                            },
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = AccentRed,
                                 unfocusedBorderColor = BorderDark
@@ -925,6 +952,7 @@ fun AiChatBotScreen() {
 
                         Spacer(modifier = Modifier.height(8.dp))
 
+                        var showValPuuid by remember { mutableStateOf(false) }
                         OutlinedTextField(
                             value = valPuuid,
                             onValueChange = {
@@ -935,6 +963,10 @@ fun AiChatBotScreen() {
                             placeholder = { Text("Auto-filled on test or paste Riot PUUID", fontSize = 11.sp) },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
+                            visualTransformation = privacyVisualTransformation(showValPuuid),
+                            trailingIcon = {
+                                PrivacyEyeIconButton(revealed = showValPuuid, onToggle = { showValPuuid = !showValPuuid })
+                            },
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = AccentRed,
                                 unfocusedBorderColor = BorderDark
@@ -949,6 +981,7 @@ fun AiChatBotScreen() {
 
                         Spacer(modifier = Modifier.height(8.dp))
 
+                        var showHenrikKey by remember { mutableStateOf(false) }
                         OutlinedTextField(
                             value = henrikApiKey,
                             onValueChange = {
@@ -959,6 +992,10 @@ fun AiChatBotScreen() {
                             placeholder = { Text("HDEV-...", fontSize = 11.sp) },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
+                            visualTransformation = privacyVisualTransformation(showHenrikKey),
+                            trailingIcon = {
+                                PrivacyEyeIconButton(revealed = showHenrikKey, onToggle = { showHenrikKey = !showHenrikKey })
+                            },
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = AccentPurple,
                                 unfocusedBorderColor = BorderDark
