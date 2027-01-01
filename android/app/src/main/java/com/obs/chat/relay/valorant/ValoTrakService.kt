@@ -659,7 +659,7 @@ class ValoTrakService {
             val dd = ((a.dmgMade - a.dmgTaken) / a.rounds.coerceAtLeast(1)).toFloat()
             val shots = (a.headshots + a.bodyshots + a.legshots).coerceAtLeast(1)
             val hsPct = (a.headshots.toFloat() / shots) * 100f
-            val consistency = computeConsistencyScore(a.games, wr, kd, a.matchKds)
+            val consistency = computeConsistencyScore(a.games, a.wins, kd, a.matchKds)
             ValoTrakAgentRow(
                 agentName = agent,
                 role = agentRoleFor(agent),
@@ -685,7 +685,7 @@ class ValoTrakService {
         val totalShots = (total.headshots + total.bodyshots + total.legshots).coerceAtLeast(1)
         val overallHs = (total.headshots.toFloat() / totalShots) * 100f
 
-        val suggestions = buildSuggestions(overallWr, overallKd, overallAdr, overallDd, overallHs, agentRows, byMap)
+        val suggestions = buildSuggestions(total.games, overallWr, overallKd, overallAdr, overallDd, overallHs, agentRows, byMap)
 
         ValoTrakAgentReport(
             riotId = "$name#$tag",
@@ -718,25 +718,33 @@ class ValoTrakService {
         }
         val model = nvidiaModel.ifBlank { "nvidia/nemotron-3.5-lightning-30b-a3b" }
 
-        val agentsSummary = report.agents.take(6).joinToString("\n") { a ->
-            "- ${a.agentName} (${a.role.ifBlank { "Flex" }}): ${a.games}G (${a.wins}W-${a.losses}L, ${a.winrate.roundToInt()}% WR), " +
+        val totalGames = report.totalMatches.coerceAtLeast(1)
+        val agentsSummary = report.agents.take(8).joinToString("\n") { a ->
+            val sharePct = ((a.games.toFloat() / totalGames) * 100f).roundToInt()
+            val bayesianWr = (((a.wins + 4f) / (a.games + 8f)) * 100f).roundToInt()
+            "- ${a.agentName} (${a.role.ifBlank { "Flex" }}): ${a.games}G ($sharePct% of matches), ${a.wins}W-${a.losses}L " +
+                "(Raw ${a.winrate.roundToInt()}% WR, Sample-Adjusted ${bayesianWr}% WR), " +
                 "K/D ${String.format("%.2f", a.kd)}, ACS ${a.acs.roundToInt()}, ADR ${a.adr.roundToInt()}, " +
                 "DDΔ ${a.ddDelta.roundToInt()}, HS ${a.hsPct.roundToInt()}%, Consistency ${a.consistencyScore}/100"
         }
 
         val prompt = """
-            Analyze this Valorant player's recent performance data and give concise, practical coaching:
+            Analyze this Valorant player's full dataset and compare every agent against the others before giving advice:
             Player: ${report.riotId} (${report.region})
-            Sample: ${report.totalMatches} matches (${report.totalWins}W-${report.totalLosses}L, ${report.overallWinrate.roundToInt()}% WR)
+            Total Sample: ${report.totalMatches} matches (${report.totalWins}W-${report.totalLosses}L, ${report.overallWinrate.roundToInt()}% WR)
             Overall: K/D ${String.format("%.2f", report.overallKd)}, KAD ${String.format("%.2f", report.overallKad)}, ACS ${report.overallAcs.roundToInt()}, ADR ${report.overallAdr.roundToInt()}, DDΔ ${report.overallDdDelta.roundToInt()}, HS ${report.overallHsPct.roundToInt()}%
 
-            Agent Breakdown:
+            All Agents Played (sorted by matches played):
             $agentsSummary
 
-            Provide a crisp 3-section coaching response (under 180 words total, bullet points, no fluff):
-            1. Agent Pool & Consistency (who to lock vs drop based on consistency score & winrate)
+            CRITICAL EVALUATION RULES:
+            - Compare agents against each other using matches played (% share), wins, K/D, DDΔ, ACS, and Consistency score.
+            - Account for sample size! For example, 90 games at 50% WR is much more proven than 13 games at 70% WR or 2 games at 100% WR. Explicitly mention when an agent has too few games to trust its raw winrate, and weigh high-volume proven agents vs promising smaller-sample picks accurately.
+
+            Provide a crisp 3-section coaching response (under 200 words total, bullet points, no fluff):
+            1. Agent Comparison & Consistency (compare top-played agents vs smaller-sample agents using matches, WR, K/D, consistency)
             2. Mechanics & Impact (aim/HS%, damage delta, duel discipline)
-            3. Next 3 Games Action Plan (specific habits to focus on)
+            3. Next 3 Games Action Plan (specific agent & habit recommendations)
         """.trimIndent()
 
         try {
@@ -814,22 +822,27 @@ class ValoTrakService {
         return 9999
     }
 
-    private fun computeConsistencyScore(games: Int, winrate: Float, kd: Float, matchKds: List<Float>): Int {
+    private fun computeConsistencyScore(games: Int, wins: Int, kd: Float, matchKds: List<Float>): Int {
         if (games == 0) return 0
+        // Shrink winrate toward 50% for small sample sizes so 2W-0L does not outrank 50+ game mains
+        val smoothedWr = ((wins + 4f) / (games + 8f)) * 100f
+        val confidence = games.toFloat() / (games + 8f)
         val mean = matchKds.sum() / matchKds.size.coerceAtLeast(1)
         val variance = if (matchKds.size > 1) {
             matchKds.sumOf { ((it - mean).toDouble()).pow(2) }.toFloat() / matchKds.size
         } else {
-            0.15f
+            0.25f
         }
         val stdDev = sqrt(variance)
-        val sampleBonus = games.coerceAtMost(6) * 3f
-        val stabilityBonus = (18f - stdDev * 15f).coerceIn(0f, 18f)
-        val raw = (winrate * 0.42f) + (kd * 24f) + sampleBonus + stabilityBonus
+        val sampleBonus = confidence * 18f
+        val stabilityScale = games.coerceAtMost(5).toFloat() / 5f
+        val stabilityBonus = ((16f - stdDev * 14f).coerceIn(0f, 16f)) * stabilityScale
+        val raw = (smoothedWr * 0.42f) + (kd.coerceIn(0f, 2.0f) * 20f) + sampleBonus + stabilityBonus
         return raw.coerceIn(10f, 99f).roundToInt()
     }
 
     private fun buildSuggestions(
+        totalGames: Int,
         wr: Float,
         kd: Float,
         adr: Float,
@@ -840,7 +853,9 @@ class ValoTrakService {
     ): List<ValoTrakSuggestion> {
         val list = mutableListOf<ValoTrakSuggestion>()
 
-        val consistent = agents.filter { it.games >= 2 }.maxByOrNull { it.consistencyScore }
+        val minProvenGames = (totalGames * 0.10f).roundToInt().coerceIn(5, 15)
+        val consistent = agents.filter { it.games >= minProvenGames }.maxByOrNull { it.consistencyScore }
+            ?: agents.filter { it.games >= 3 }.maxByOrNull { it.consistencyScore }
             ?: agents.firstOrNull()
         if (consistent != null) {
             list.add(
@@ -917,13 +932,14 @@ class ValoTrakService {
             )
         }
 
-        val bestAgent = agents.filter { it.games >= 2 }.maxByOrNull { it.winrate }
+        val bestAgent = (agents.filter { it.games >= minProvenGames }.ifEmpty { agents.filter { it.games >= 3 } }.ifEmpty { agents })
+            .maxByOrNull { (it.wins + 4f) / (it.games + 8f) }
         if (bestAgent != null) {
             list.add(
                 ValoTrakSuggestion(
                     "Agent Pool",
-                    "Best Pick: ${bestAgent.agentName} (${bestAgent.winrate.roundToInt()}% WR)",
-                    "${bestAgent.wins}W-${bestAgent.losses}L with ${String.format("%.2f", bestAgent.kd)} K/D across ${bestAgent.games} games.",
+                    "Best Proven Pick: ${bestAgent.agentName} (${bestAgent.winrate.roundToInt()}% WR)",
+                    "${bestAgent.wins}W-${bestAgent.losses}L with ${String.format("%.2f", bestAgent.kd)} K/D and ${bestAgent.consistencyScore}/100 consistency across ${bestAgent.games} games.",
                     if (bestAgent.winrate >= 50f) ValoSuggestionKind.POSITIVE else ValoSuggestionKind.TIP
                 )
             )
