@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -29,6 +30,7 @@ import com.obs.chat.relay.ui.DashboardScreen
 import com.obs.chat.relay.ui.DocksScreen
 import com.obs.chat.relay.ui.RemoteSharingScreen
 import com.obs.chat.relay.ui.SettingsScreen
+import com.obs.chat.relay.ui.ValoTrakScreen
 import com.obs.chat.relay.ui.theme.*
 
 class MainActivity : ComponentActivity() {
@@ -87,7 +89,7 @@ fun MainAppScreen() {
                 // 1. Dashboard
                 NavigationBarItem(
                     icon = { Icon(Icons.Default.Dashboard, contentDescription = "Dashboard") },
-                    label = { Text("Dashboard", fontSize = 10.sp) },
+                    label = { Text("Dashboard", fontSize = 9.sp, maxLines = 1) },
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     colors = NavigationBarItemDefaults.colors(
@@ -102,7 +104,7 @@ fun MainAppScreen() {
                 // 2. Remote Network Sharing (Mobile Data -> PC IP)
                 NavigationBarItem(
                     icon = { Icon(Icons.Default.CloudUpload, contentDescription = "Remote PC") },
-                    label = { Text("Remote PC", fontSize = 10.sp) },
+                    label = { Text("Remote PC", fontSize = 9.sp, maxLines = 1) },
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     colors = NavigationBarItemDefaults.colors(
@@ -117,7 +119,7 @@ fun MainAppScreen() {
                 // 3. AI Chat Bot (Ollama)
                 NavigationBarItem(
                     icon = { Icon(Icons.Default.Psychology, contentDescription = "AI Bot") },
-                    label = { Text("AI Bot", fontSize = 10.sp) },
+                    label = { Text("AI Bot", fontSize = 9.sp, maxLines = 1) },
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
                     colors = NavigationBarItemDefaults.colors(
@@ -132,7 +134,7 @@ fun MainAppScreen() {
                 // 4. OBS Browser Docks
                 NavigationBarItem(
                     icon = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Docks") },
-                    label = { Text("Docks", fontSize = 10.sp) },
+                    label = { Text("Docks", fontSize = 9.sp, maxLines = 1) },
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
                     colors = NavigationBarItemDefaults.colors(
@@ -144,12 +146,27 @@ fun MainAppScreen() {
                     )
                 )
 
-                // 5. Settings
+                // 5. ValoTrak
                 NavigationBarItem(
-                    icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
-                    label = { Text("Settings", fontSize = 10.sp) },
+                    icon = { Icon(Icons.Default.SportsEsports, contentDescription = "ValoTrak") },
+                    label = { Text("ValoTrak", fontSize = 9.sp, maxLines = 1) },
                     selected = selectedTab == 4,
                     onClick = { selectedTab = 4 },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = AccentRed,
+                        selectedTextColor = AccentRed,
+                        indicatorColor = CardDark,
+                        unselectedIconColor = TextMuted,
+                        unselectedTextColor = TextMuted
+                    )
+                )
+
+                // 6. Settings
+                NavigationBarItem(
+                    icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
+                    label = { Text("Settings", fontSize = 9.sp, maxLines = 1) },
+                    selected = selectedTab == 5,
+                    onClick = { selectedTab = 5 },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = TextMain,
                         selectedTextColor = TextMain,
@@ -172,7 +189,8 @@ fun MainAppScreen() {
                 1 -> RemoteSharingScreen()
                 2 -> AiChatBotScreen()
                 3 -> DocksScreen()
-                4 -> SettingsScreen()
+                4 -> ValoTrakScreen()
+                5 -> SettingsScreen()
             }
         }
     }
