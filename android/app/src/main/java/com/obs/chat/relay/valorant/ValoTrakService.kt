@@ -8,12 +8,16 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 enum class ValoTrakMatchPhase(val label: String) {
     IDLE("IDLE"),
@@ -101,6 +105,8 @@ data class ValoTrakAgentReport(
     val overallHsPct: Float = 0f,
     val agents: List<ValoTrakAgentRow> = emptyList(),
     val suggestions: List<ValoTrakSuggestion> = emptyList(),
+    val aiAnalysis: String = "",
+    val aiStatus: String = "",
     val statusMessage: String = "Enter your Riot ID (Name#TAG) and tap Analyze Agents."
 )
 
@@ -108,7 +114,7 @@ class ValoTrakService {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
         .build()
 
     private data class CachedPlayerRaw(
@@ -117,7 +123,20 @@ class ValoTrakService {
         val matchesJson: JsonObject?
     )
 
+    private data class CachedAccount(
+        val fetchedAtMs: Long,
+        val puuid: String,
+        val region: String
+    )
+
+    private data class CachedMatchArray(
+        val fetchedAtMs: Long,
+        val matches: JsonArray
+    )
+
     private val playerCache = ConcurrentHashMap<String, CachedPlayerRaw>()
+    private val accountCache = ConcurrentHashMap<String, CachedAccount>()
+    private val storedMatchesCache = ConcurrentHashMap<String, CachedMatchArray>()
     private val cacheTtlMs = 10 * 60 * 1000L
 
     private fun getJson(url: String, apiKey: String): Result<JsonObject> {
@@ -363,7 +382,8 @@ class ValoTrakService {
         regionInput: String,
         modeParam: String?,
         thisActOnly: Boolean,
-        apiKey: String
+        apiKey: String,
+        knownPuuid: String = ""
     ): ValoTrakAgentReport = withContext(Dispatchers.IO) {
         val pair = parseNameTag(riotIdInput)
             ?: return@withContext ValoTrakAgentReport(
@@ -371,47 +391,107 @@ class ValoTrakService {
             )
         val region = regionInput.trim().lowercase().ifEmpty { "ap" }
         val (name, tag) = pair
+        val accCacheKey = "${name.lowercase()}#${tag.lowercase()}"
 
-        val accRes = getJson("https://api.henrikdev.xyz/valorant/v1/account/${encode(name)}/${encode(tag)}", apiKey)
-        if (accRes.isFailure) {
-            return@withContext ValoTrakAgentReport(
-                riotId = "$name#$tag",
-                region = region,
-                statusMessage = accRes.exceptionOrNull()?.message ?: "Account lookup failed"
-            )
-        }
-        val accData = accRes.getOrNull()?.getAsJsonObject("data")
-        val puuid = accData?.get("puuid")?.asString.orEmpty()
-        val resolvedRegion = accData?.get("region")?.asString?.lowercase()?.ifBlank { region } ?: region
-        if (puuid.isBlank()) {
-            return@withContext ValoTrakAgentReport(
-                riotId = "$name#$tag",
-                region = resolvedRegion,
-                statusMessage = "Player $name#$tag not found."
-            )
-        }
-
-        val modeQuery = if (!modeParam.isNullOrBlank()) "&mode=$modeParam" else ""
-        val matchesUrl = "https://api.henrikdev.xyz/valorant/v3/by-puuid/matches/$resolvedRegion/$puuid?size=15$modeQuery"
-        val matchesRes = getJson(matchesUrl, apiKey)
-        if (matchesRes.isFailure) {
-            return@withContext ValoTrakAgentReport(
-                riotId = "$name#$tag",
-                region = resolvedRegion,
-                statusMessage = matchesRes.exceptionOrNull()?.message ?: "Matches fetch failed"
-            )
-        }
-
-        val mArr = matchesRes.getOrNull()?.getAsJsonArray("data")
-        if (mArr == null || mArr.size() == 0) {
-            return@withContext ValoTrakAgentReport(
-                riotId = "$name#$tag",
-                region = resolvedRegion,
-                statusMessage = "No matches found for $name#$tag."
-            )
+        val (puuid, resolvedRegion) = if (knownPuuid.isNotBlank()) {
+            knownPuuid.trim() to region
+        } else {
+            val cachedAcc = accountCache[accCacheKey]?.takeIf {
+                (System.currentTimeMillis() - it.fetchedAtMs) < cacheTtlMs
+            }
+            if (cachedAcc != null) {
+                cachedAcc.puuid to cachedAcc.region
+            } else {
+                val accRes = getJson("https://api.henrikdev.xyz/valorant/v1/account/${encode(name)}/${encode(tag)}", apiKey)
+                if (accRes.isFailure) {
+                    return@withContext ValoTrakAgentReport(
+                        riotId = "$name#$tag",
+                        region = region,
+                        statusMessage = accRes.exceptionOrNull()?.message ?: "Account lookup failed"
+                    )
+                }
+                val accData = accRes.getOrNull()?.getAsJsonObject("data")
+                val resolvedPuuid = accData?.get("puuid")?.asString.orEmpty()
+                val resReg = accData?.get("region")?.asString?.lowercase()?.ifBlank { region } ?: region
+                if (resolvedPuuid.isBlank()) {
+                    return@withContext ValoTrakAgentReport(
+                        riotId = "$name#$tag",
+                        region = resReg,
+                        statusMessage = "Player $name#$tag not found."
+                    )
+                }
+                accountCache[accCacheKey] = CachedAccount(System.currentTimeMillis(), resolvedPuuid, resReg)
+                resolvedPuuid to resReg
+            }
         }
 
-        val activeSeason = if (thisActOnly) {
+        val modeKey = modeParam?.ifBlank { null } ?: "all"
+        val storedCacheKey = "stored:$resolvedRegion:$puuid:$modeKey"
+        val cachedArr = storedMatchesCache[storedCacheKey]?.takeIf {
+            (System.currentTimeMillis() - it.fetchedAtMs) < cacheTtlMs
+        }?.matches
+
+        val mArr: JsonArray = if (cachedArr != null) {
+            cachedArr
+        } else {
+            val modeQuery = if (!modeParam.isNullOrBlank()) "?mode=$modeParam" else ""
+            val storedUrl = "https://api.henrikdev.xyz/valorant/v1/by-puuid/stored-matches/$resolvedRegion/$puuid$modeQuery"
+            val storedRes = getJson(storedUrl, apiKey)
+            var arr = storedRes.getOrNull()?.getAsJsonArray("data")
+
+            if (storedRes.isFailure && arr == null) {
+                val errMsg = storedRes.exceptionOrNull()?.message.orEmpty()
+                if (errMsg.contains("429") || errMsg.contains("API key", ignoreCase = true)) {
+                    return@withContext ValoTrakAgentReport(
+                        riotId = "$name#$tag",
+                        region = resolvedRegion,
+                        statusMessage = errMsg
+                    )
+                }
+            }
+
+            if (arr == null || arr.size() == 0) {
+                val v3Mode = if (!modeParam.isNullOrBlank()) "&mode=$modeParam" else ""
+                val v3Url = "https://api.henrikdev.xyz/valorant/v3/by-puuid/matches/$resolvedRegion/$puuid?size=20$v3Mode"
+                val v3Res = getJson(v3Url, apiKey)
+                if (v3Res.isFailure && (arr == null || arr.size() == 0)) {
+                    return@withContext ValoTrakAgentReport(
+                        riotId = "$name#$tag",
+                        region = resolvedRegion,
+                        statusMessage = v3Res.exceptionOrNull()?.message ?: "Matches fetch failed"
+                    )
+                }
+                arr = v3Res.getOrNull()?.getAsJsonArray("data")
+            }
+
+            if (arr == null || arr.size() == 0) {
+                return@withContext ValoTrakAgentReport(
+                    riotId = "$name#$tag",
+                    region = resolvedRegion,
+                    statusMessage = "No matches found for $name#$tag."
+                )
+            }
+            storedMatchesCache[storedCacheKey] = CachedMatchArray(System.currentTimeMillis(), arr)
+            arr
+        }
+
+        // Determine latest Act from stored-matches meta.season.short or v3 metadata.season_id
+        var latestSeasonShort = ""
+        var latestSort = -1
+        for (i in 0 until mArr.size()) {
+            val m = mArr[i].asJsonObject
+            val short = m.getAsJsonObject("meta")
+                ?.getAsJsonObject("season")
+                ?.get("short")?.asString
+            if (!short.isNullOrBlank()) {
+                val sk = seasonSortKey(short)
+                if (sk != 9999 && sk > latestSort) {
+                    latestSort = sk
+                    latestSeasonShort = short
+                }
+            }
+        }
+        val activeV3Season = if (thisActOnly && latestSeasonShort.isBlank()) {
             mArr[0].asJsonObject.getAsJsonObject("metadata")?.get("season_id")?.asString
         } else null
 
@@ -427,57 +507,139 @@ class ValoTrakService {
             var rounds: Int = 0,
             var headshots: Int = 0,
             var bodyshots: Int = 0,
-            var legshots: Int = 0
+            var legshots: Int = 0,
+            val matchKds: MutableList<Float> = mutableListOf()
         )
 
         val byAgent = mutableMapOf<String, Acc>()
+        val byMap = mutableMapOf<String, Pair<Int, Int>>() // games to wins
         val total = Acc()
 
         for (i in 0 until mArr.size()) {
             val m = mArr[i].asJsonObject
-            val meta = m.getAsJsonObject("metadata") ?: continue
-            if (activeSeason != null && meta.get("season_id")?.asString != activeSeason) continue
+            val storedMeta = m.getAsJsonObject("meta")
+            val storedStats = m.getAsJsonObject("stats")
 
-            val roundsPlayed = (meta.get("rounds_played")?.asInt ?: 1).coerceAtLeast(1)
-            val players = m.getAsJsonObject("players")?.getAsJsonArray("all_players") ?: continue
-            var selfObj: JsonObject? = null
-            for (j in 0 until players.size()) {
-                val po = players[j].asJsonObject
-                if (po.get("puuid")?.asString == puuid) {
-                    selfObj = po
-                    break
+            if (storedMeta != null && storedStats != null) {
+                // stored-matches v1 format
+                val seasonShort = storedMeta.getAsJsonObject("season")?.get("short")?.asString.orEmpty()
+                if (thisActOnly && latestSeasonShort.isNotBlank() && !seasonShort.equals(latestSeasonShort, ignoreCase = true)) {
+                    continue
                 }
-            }
-            if (selfObj == null) continue
 
-            val agent = selfObj.get("character")?.asString ?: "Unknown"
-            val stats = selfObj.getAsJsonObject("stats") ?: continue
-            val k = stats.get("kills")?.asInt ?: 0
-            val d = stats.get("deaths")?.asInt ?: 0
-            val a = stats.get("assists")?.asInt ?: 0
-            val s = stats.get("score")?.asDouble ?: 0.0
-            val hs = stats.get("headshots")?.asInt ?: 0
-            val bs = stats.get("bodyshots")?.asInt ?: 0
-            val ls = stats.get("legshots")?.asInt ?: 0
-            val dm = selfObj.get("damage_made")?.asDouble ?: 0.0
-            val dt = selfObj.get("damage_received")?.asDouble ?: 0.0
+                val mapEl = storedMeta.get("map")
+                val mapName = when {
+                    mapEl == null || mapEl.isJsonNull -> "Unknown"
+                    mapEl.isJsonObject -> mapEl.asJsonObject.get("name")?.asString ?: "Unknown"
+                    else -> mapEl.asString
+                }
 
-            val team = selfObj.get("team")?.asString?.lowercase() ?: "blue"
-            val won = m.getAsJsonObject("teams")?.getAsJsonObject(team)?.get("has_won")?.asBoolean ?: false
+                val teamKey = storedStats.get("team")?.asString?.lowercase() ?: "blue"
+                val otherKey = if (teamKey == "red") "blue" else "red"
+                val teamsObj = m.getAsJsonObject("teams")
+                val myEl = teamsObj?.get(teamKey)
+                val oppEl = teamsObj?.get(otherKey)
 
-            listOf(total, byAgent.getOrPut(agent) { Acc() }).forEach { acc ->
-                acc.games++
-                if (won) acc.wins++
-                acc.kills += k
-                acc.deaths += d
-                acc.assists += a
-                acc.score += s
-                acc.dmgMade += dm
-                acc.dmgTaken += dt
-                acc.rounds += roundsPlayed
-                acc.headshots += hs
-                acc.bodyshots += bs
-                acc.legshots += ls
+                val (roundsPlayed, won) = if (myEl != null && myEl.isJsonPrimitive && oppEl != null && oppEl.isJsonPrimitive) {
+                    val mySc = myEl.asInt
+                    val oppSc = oppEl.asInt
+                    (mySc + oppSc).coerceAtLeast(1) to (mySc > oppSc)
+                } else {
+                    val myObj = if (myEl != null && myEl.isJsonObject) myEl.asJsonObject else null
+                    val rw = myObj?.get("rounds_won")?.asInt ?: 0
+                    val rl = myObj?.get("rounds_lost")?.asInt ?: 0
+                    val w = myObj?.get("won")?.asBoolean ?: myObj?.get("has_won")?.asBoolean ?: (rw > rl)
+                    (rw + rl).coerceAtLeast(1) to w
+                }
+
+                val charEl = storedStats.get("character")
+                val agent = when {
+                    charEl == null || charEl.isJsonNull -> "Unknown"
+                    charEl.isJsonObject -> charEl.asJsonObject.get("name")?.asString ?: "Unknown"
+                    else -> charEl.asString
+                }
+
+                val k = storedStats.get("kills")?.asInt ?: 0
+                val d = storedStats.get("deaths")?.asInt ?: 0
+                val a = storedStats.get("assists")?.asInt ?: 0
+                val s = storedStats.get("score")?.asDouble ?: 0.0
+                val shotsObj = storedStats.getAsJsonObject("shots")
+                val hs = storedStats.get("headshots")?.asInt ?: shotsObj?.get("head")?.asInt ?: 0
+                val bs = storedStats.get("bodyshots")?.asInt ?: shotsObj?.get("body")?.asInt ?: 0
+                val ls = storedStats.get("legshots")?.asInt ?: shotsObj?.get("leg")?.asInt ?: 0
+                val dmgObj = storedStats.getAsJsonObject("damage")
+                val dm = dmgObj?.get("made")?.asDouble ?: 0.0
+                val dt = dmgObj?.get("received")?.asDouble ?: 0.0
+                val mkd = if (d > 0) k.toFloat() / d else k.toFloat()
+
+                listOf(total, byAgent.getOrPut(agent) { Acc() }).forEach { acc ->
+                    acc.games++
+                    if (won) acc.wins++
+                    acc.kills += k
+                    acc.deaths += d
+                    acc.assists += a
+                    acc.score += s
+                    acc.dmgMade += dm
+                    acc.dmgTaken += dt
+                    acc.rounds += roundsPlayed
+                    acc.headshots += hs
+                    acc.bodyshots += bs
+                    acc.legshots += ls
+                    acc.matchKds.add(mkd)
+                }
+                val prevMap = byMap[mapName] ?: (0 to 0)
+                byMap[mapName] = (prevMap.first + 1) to (prevMap.second + if (won) 1 else 0)
+            } else {
+                // v3/matches fallback format
+                val meta = m.getAsJsonObject("metadata") ?: continue
+                if (activeV3Season != null && meta.get("season_id")?.asString != activeV3Season) continue
+
+                val mapName = meta.get("map")?.asString ?: "Unknown"
+                val roundsPlayed = (meta.get("rounds_played")?.asInt ?: 1).coerceAtLeast(1)
+                val players = m.getAsJsonObject("players")?.getAsJsonArray("all_players") ?: continue
+                var selfObj: JsonObject? = null
+                for (j in 0 until players.size()) {
+                    val po = players[j].asJsonObject
+                    if (po.get("puuid")?.asString == puuid) {
+                        selfObj = po
+                        break
+                    }
+                }
+                if (selfObj == null) continue
+
+                val agent = selfObj.get("character")?.asString ?: "Unknown"
+                val stats = selfObj.getAsJsonObject("stats") ?: continue
+                val k = stats.get("kills")?.asInt ?: 0
+                val d = stats.get("deaths")?.asInt ?: 0
+                val a = stats.get("assists")?.asInt ?: 0
+                val s = stats.get("score")?.asDouble ?: 0.0
+                val hs = stats.get("headshots")?.asInt ?: 0
+                val bs = stats.get("bodyshots")?.asInt ?: 0
+                val ls = stats.get("legshots")?.asInt ?: 0
+                val dm = selfObj.get("damage_made")?.asDouble ?: 0.0
+                val dt = selfObj.get("damage_received")?.asDouble ?: 0.0
+                val mkd = if (d > 0) k.toFloat() / d else k.toFloat()
+
+                val team = selfObj.get("team")?.asString?.lowercase() ?: "blue"
+                val won = m.getAsJsonObject("teams")?.getAsJsonObject(team)?.get("has_won")?.asBoolean ?: false
+
+                listOf(total, byAgent.getOrPut(agent) { Acc() }).forEach { acc ->
+                    acc.games++
+                    if (won) acc.wins++
+                    acc.kills += k
+                    acc.deaths += d
+                    acc.assists += a
+                    acc.score += s
+                    acc.dmgMade += dm
+                    acc.dmgTaken += dt
+                    acc.rounds += roundsPlayed
+                    acc.headshots += hs
+                    acc.bodyshots += bs
+                    acc.legshots += ls
+                    acc.matchKds.add(mkd)
+                }
+                val prevMap = byMap[mapName] ?: (0 to 0)
+                byMap[mapName] = (prevMap.first + 1) to (prevMap.second + if (won) 1 else 0)
             }
         }
 
@@ -497,7 +659,7 @@ class ValoTrakService {
             val dd = ((a.dmgMade - a.dmgTaken) / a.rounds.coerceAtLeast(1)).toFloat()
             val shots = (a.headshots + a.bodyshots + a.legshots).coerceAtLeast(1)
             val hsPct = (a.headshots.toFloat() / shots) * 100f
-            val score = computeAgentRating(kd, wr, acs).first
+            val consistency = computeConsistencyScore(a.games, wr, kd, a.matchKds)
             ValoTrakAgentRow(
                 agentName = agent,
                 role = agentRoleFor(agent),
@@ -510,9 +672,9 @@ class ValoTrakService {
                 acs = acs,
                 ddDelta = dd,
                 hsPct = hsPct,
-                consistencyScore = score
+                consistencyScore = consistency
             )
-        }.sortedByDescending { it.games }
+        }.sortedWith(compareByDescending<ValoTrakAgentRow> { it.games }.thenByDescending { it.consistencyScore })
 
         val overallWr = (total.wins.toFloat() / total.games) * 100f
         val overallKd = if (total.deaths > 0) total.kills.toFloat() / total.deaths else total.kills.toFloat()
@@ -523,7 +685,7 @@ class ValoTrakService {
         val totalShots = (total.headshots + total.bodyshots + total.legshots).coerceAtLeast(1)
         val overallHs = (total.headshots.toFloat() / totalShots) * 100f
 
-        val suggestions = buildSuggestions(overallWr, overallKd, overallAdr, overallDd, overallHs, agentRows)
+        val suggestions = buildSuggestions(overallWr, overallKd, overallAdr, overallDd, overallHs, agentRows, byMap)
 
         ValoTrakAgentReport(
             riotId = "$name#$tag",
@@ -540,8 +702,123 @@ class ValoTrakService {
             overallHsPct = overallHs,
             agents = agentRows,
             suggestions = suggestions,
-            statusMessage = "Analyzed ${total.games} matches for $name#$tag"
+            statusMessage = "Analyzed ${total.games} matches for $name#$tag" +
+                if (thisActOnly && latestSeasonShort.isNotBlank()) " (${latestSeasonShort.uppercase()})" else ""
         )
+    }
+
+    suspend fun analyzeReportWithNvidiaAi(
+        report: ValoTrakAgentReport,
+        nvidiaApiKey: String,
+        nvidiaModel: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val apiKey = nvidiaApiKey.trim()
+        if (apiKey.isBlank()) {
+            return@withContext Result.failure(Exception("No NVIDIA API key configured. Set it in the AI Bot tab."))
+        }
+        val model = nvidiaModel.ifBlank { "nvidia/nemotron-3.5-lightning-30b-a3b" }
+
+        val agentsSummary = report.agents.take(6).joinToString("\n") { a ->
+            "- ${a.agentName} (${a.role.ifBlank { "Flex" }}): ${a.games}G (${a.wins}W-${a.losses}L, ${a.winrate.roundToInt()}% WR), " +
+                "K/D ${String.format("%.2f", a.kd)}, ACS ${a.acs.roundToInt()}, ADR ${a.adr.roundToInt()}, " +
+                "DDΔ ${a.ddDelta.roundToInt()}, HS ${a.hsPct.roundToInt()}%, Consistency ${a.consistencyScore}/100"
+        }
+
+        val prompt = """
+            Analyze this Valorant player's recent performance data and give concise, practical coaching:
+            Player: ${report.riotId} (${report.region})
+            Sample: ${report.totalMatches} matches (${report.totalWins}W-${report.totalLosses}L, ${report.overallWinrate.roundToInt()}% WR)
+            Overall: K/D ${String.format("%.2f", report.overallKd)}, KAD ${String.format("%.2f", report.overallKad)}, ACS ${report.overallAcs.roundToInt()}, ADR ${report.overallAdr.roundToInt()}, DDΔ ${report.overallDdDelta.roundToInt()}, HS ${report.overallHsPct.roundToInt()}%
+
+            Agent Breakdown:
+            $agentsSummary
+
+            Provide a crisp 3-section coaching response (under 180 words total, bullet points, no fluff):
+            1. Agent Pool & Consistency (who to lock vs drop based on consistency score & winrate)
+            2. Mechanics & Impact (aim/HS%, damage delta, duel discipline)
+            3. Next 3 Games Action Plan (specific habits to focus on)
+        """.trimIndent()
+
+        try {
+            val messages = JsonArray().apply {
+                add(JsonObject().apply {
+                    addProperty("role", "system")
+                    addProperty("content", "You are an expert Immortal/Radiant Valorant coach. Be direct, data-driven, and concise.")
+                })
+                add(JsonObject().apply {
+                    addProperty("role", "user")
+                    addProperty("content", prompt)
+                })
+            }
+            val payload = JsonObject().apply {
+                addProperty("model", model)
+                add("messages", messages)
+                addProperty("max_tokens", 420)
+                addProperty("temperature", 0.4)
+            }
+
+            val req = Request.Builder()
+                .url("https://integrate.api.nvidia.com/v1/chat/completions")
+                .header("Authorization", "Bearer $apiKey")
+                .header("Content-Type", "application/json")
+                .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return@withContext Result.failure(Exception("NVIDIA AI HTTP ${resp.code}"))
+                }
+                val root = JsonParser.parseString(body).asJsonObject
+                var content = root.getAsJsonArray("choices")
+                    ?.firstOrNull()?.asJsonObject
+                    ?.getAsJsonObject("message")
+                    ?.get("content")?.asString
+                    .orEmpty()
+                    .trim()
+                content = content.replace(Regex("<think>[\\s\\S]*?</think>"), "").trim()
+                if (content.isBlank()) {
+                    Result.failure(Exception("NVIDIA AI returned an empty response."))
+                } else {
+                    Result.success(content)
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: "NVIDIA AI request failed"))
+        }
+    }
+
+    private fun seasonSortKey(short: String): Int {
+        val s = short.trim().lowercase()
+        val eIdx = s.indexOf('e')
+        val aIdx = s.indexOf('a')
+        if (eIdx == 0 && aIdx > 1) {
+            val ep = s.substring(1, aIdx).toIntOrNull() ?: return 9999
+            val act = s.substring(aIdx + 1).toIntOrNull() ?: return 9999
+            return ep * 10 + act
+        }
+        val vIdx = s.indexOf('v')
+        if (vIdx == 0 && aIdx > 1) {
+            val yr = s.substring(1, aIdx).toIntOrNull() ?: return 9999
+            val act = s.substring(aIdx + 1).toIntOrNull() ?: return 9999
+            return yr * 100 + act
+        }
+        return 9999
+    }
+
+    private fun computeConsistencyScore(games: Int, winrate: Float, kd: Float, matchKds: List<Float>): Int {
+        if (games == 0) return 0
+        val mean = matchKds.sum() / matchKds.size.coerceAtLeast(1)
+        val variance = if (matchKds.size > 1) {
+            matchKds.sumOf { ((it - mean).toDouble()).pow(2) }.toFloat() / matchKds.size
+        } else {
+            0.15f
+        }
+        val stdDev = sqrt(variance)
+        val sampleBonus = games.coerceAtMost(6) * 3f
+        val stabilityBonus = (18f - stdDev * 15f).coerceIn(0f, 18f)
+        val raw = (winrate * 0.42f) + (kd * 24f) + sampleBonus + stabilityBonus
+        return raw.coerceIn(10f, 99f).roundToInt()
     }
 
     private fun buildSuggestions(
@@ -550,9 +827,37 @@ class ValoTrakService {
         adr: Float,
         dd: Float,
         hsPct: Float,
-        agents: List<ValoTrakAgentRow>
+        agents: List<ValoTrakAgentRow>,
+        byMap: Map<String, Pair<Int, Int>>
     ): List<ValoTrakSuggestion> {
         val list = mutableListOf<ValoTrakSuggestion>()
+
+        val consistent = agents.filter { it.games >= 2 }.maxByOrNull { it.consistencyScore }
+            ?: agents.firstOrNull()
+        if (consistent != null) {
+            list.add(
+                ValoTrakSuggestion(
+                    "Most Consistent Agent",
+                    "${consistent.agentName} (${consistent.role.ifBlank { "Flex" }}) — Consistency ${consistent.consistencyScore}/100",
+                    "${consistent.wins}W-${consistent.losses}L (${consistent.winrate.roundToInt()}% WR), ${String.format("%.2f", consistent.kd)} K/D, ${consistent.acs.roundToInt()} ACS across ${consistent.games} games.",
+                    if (consistent.consistencyScore >= 65) ValoSuggestionKind.POSITIVE else ValoSuggestionKind.TIP
+                )
+            )
+        }
+
+        val bestMap = byMap.entries.filter { it.value.first >= 2 }
+            .maxByOrNull { it.value.second.toFloat() / it.value.first }
+        if (bestMap != null) {
+            val mapWr = (bestMap.value.second.toFloat() / bestMap.value.first) * 100f
+            list.add(
+                ValoTrakSuggestion(
+                    "Strongest Map",
+                    "${bestMap.key} (${mapWr.roundToInt()}% WR)",
+                    "${bestMap.value.second}W-${bestMap.value.first - bestMap.value.second}L across ${bestMap.value.first} games.",
+                    if (mapWr >= 55f) ValoSuggestionKind.POSITIVE else ValoSuggestionKind.TIP
+                )
+            )
+        }
         if (hsPct < 15f) {
             list.add(
                 ValoTrakSuggestion(

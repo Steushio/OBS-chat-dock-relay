@@ -311,15 +311,49 @@ fun ValoTrakScreen() {
                             onClick = {
                                 syncPrefsFromInput()
                                 isLoading = true
-                                agentReport = agentReport.copy(statusMessage = "Analyzing matches & agent stats...")
+                                agentReport = agentReport.copy(
+                                    statusMessage = "Analyzing matches & agent stats...",
+                                    aiAnalysis = "",
+                                    aiStatus = ""
+                                )
                                 scope.launch {
-                                    agentReport = valoTrak.fetchAgentReport(
+                                    val savedId = if (prefs.valorantName.isNotBlank() && prefs.valorantTag.isNotBlank()) {
+                                        "${prefs.valorantName}#${prefs.valorantTag}"
+                                    } else ""
+                                    val knownPuuid = if (savedId.isNotBlank() && riotIdInput.trim().equals(savedId, ignoreCase = true)) {
+                                        prefs.valorantPuuid
+                                    } else ""
+
+                                    var report = valoTrak.fetchAgentReport(
                                         riotIdInput = riotIdInput,
                                         regionInput = regionInput,
                                         modeParam = selectedMode.ifBlank { null },
                                         thisActOnly = thisActOnly,
-                                        apiKey = apiKeyInput
+                                        apiKey = apiKeyInput,
+                                        knownPuuid = knownPuuid
                                     )
+                                    if (report.totalMatches > 0) {
+                                        if (prefs.nvidiaApiKey.isNotBlank()) {
+                                            report = report.copy(aiStatus = "NVIDIA AI analyzing agent pool & consistency...")
+                                            agentReport = report
+                                            val aiRes = valoTrak.analyzeReportWithNvidiaAi(
+                                                report = report,
+                                                nvidiaApiKey = prefs.nvidiaApiKey,
+                                                nvidiaModel = prefs.nvidiaModel
+                                            )
+                                            report = if (aiRes.isSuccess) {
+                                                report.copy(
+                                                    aiAnalysis = aiRes.getOrNull().orEmpty(),
+                                                    aiStatus = "NVIDIA AI (${prefs.nvidiaModel.ifBlank { "nemotron-3.5" }})"
+                                                )
+                                            } else {
+                                                report.copy(aiStatus = "NVIDIA AI: ${aiRes.exceptionOrNull()?.message ?: "Unavailable"}")
+                                            }
+                                        } else {
+                                            report = report.copy(aiStatus = "Add your NVIDIA API key in the AI Bot tab for AI coaching.")
+                                        }
+                                    }
+                                    agentReport = report
                                     isLoading = false
                                 }
                             },
@@ -357,6 +391,34 @@ fun ValoTrakScreen() {
                                 StatPill("ACS", "${agentReport.overallAcs.roundToInt()}", AccentPurple)
                                 StatPill("ADR", "${agentReport.overallAdr.roundToInt()}", TextMain)
                                 StatPill("HS%", "${agentReport.overallHsPct.roundToInt()}%", AccentRed)
+                            }
+                        }
+                    }
+                }
+
+                if (agentReport.aiAnalysis.isNotBlank() || agentReport.aiStatus.isNotBlank()) {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CardDark),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, KickGreen.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("🟢 NVIDIA AI COACH", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KickGreen)
+                                    if (agentReport.aiStatus.isNotBlank()) {
+                                        Text(agentReport.aiStatus, fontSize = 10.sp, color = TextMuted)
+                                    }
+                                }
+                                if (agentReport.aiAnalysis.isNotBlank()) {
+                                    Text(agentReport.aiAnalysis, fontSize = 12.sp, color = TextMain, lineHeight = 17.sp)
+                                }
                             }
                         }
                     }
@@ -407,7 +469,7 @@ fun ValoTrakScreen() {
                             ) {
                                 Column(modifier = Modifier.weight(1.2f)) {
                                     Text(ag.agentName, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextMain)
-                                    Text("${ag.role} • ${ag.games}G (${ag.wins}W-${ag.losses}L)", fontSize = 11.sp, color = TextMuted)
+                                    Text("${ag.role} • ${ag.games}G (${ag.wins}W-${ag.losses}L) • Cons ${ag.consistencyScore}", fontSize = 11.sp, color = TextMuted)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     StatPill("WR", "${ag.winrate.roundToInt()}%", if (ag.winrate >= 50f) KickGreen else AccentOrange)
